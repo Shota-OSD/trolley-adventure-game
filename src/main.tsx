@@ -8,9 +8,13 @@ import './style.css';
 type Choice = { label: string; emoji?: string; image?: string };
 type RawQuestion = { id: number; genre: string; question: string; choices: Choice[]; answer: number };
 type Question = { id: number; question: string; choices: Choice[]; answer: number };
-type Phase = 'title' | 'intro' | 'question' | 'suspense' | 'forward' | 'feint' | 'fall' | 'gameover' | 'clear';
+type Phase = 'title' | 'intro' | 'question' | 'suspense' | 'forward' | 'feint' | 'rescue' | 'fall' | 'gameover' | 'clear';
 
 const TOTAL = 5;
+// 正解時に「一度落ちて助かる」演出が出る確率(直前の問題で出ていたら下げる)。?rescue=1 で必ず発動、?rescue=0 で無効
+const RESCUE_P = 0.25;
+const RESCUE_P_AFTER = 0.08;
+const RESCUE_QUERY = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('rescue') : null;
 const TIME_LIMIT_SEC = 15; // 1問の制限時間(秒)
 const TIME_LIMIT = TIME_LIMIT_SEC * 1000;
 const FEINT_INDEX = 3; // 4問目
@@ -61,8 +65,12 @@ const resumeSfx = () => {
   resumeSfxList.forEach((a) => void a.play().catch(() => {}));
   resumeSfxList = [];
 };
-const onCave3dCue = (cue: 'fall' | 'impact' | 'arrive') => {
-  if (cue === 'arrive') playSfx(true); // CLEARED 表示の合図(正解音を流用)
+const onCave3dCue = (cue: 'fall' | 'impact' | 'arrive' | 'rescued' | 'rescueEnd') => {
+  if (cue === 'rescued') {
+    sfxFall.pause(); // 着水音は鳴らさず、助かった瞬間に正解音
+    playSfx(true);
+  } else if (cue === 'rescueEnd') return;
+  else if (cue === 'arrive') playSfx(true); // CLEARED 表示の合図(正解音を流用)
   else if (cue === 'fall') playAudio(sfxFall);
   else {
     sfxFall.pause();
@@ -175,6 +183,8 @@ function App() {
   const caveControl = useRef<CaveControl>({ mode: 'stop', suspense: false, paused: false, event: 'none' });
   const [muted, setMuted] = useState(false);
   const [impacted, setImpacted] = useState(false); // 溶岩に突入したか
+  const lastRescue = useRef(false);
+  const [rescued, setRescued] = useState(false);
   const [cleared, setCleared] = useState(false); // 財宝部屋に到着し CLEARED を出したか
   const [paused, setPaused] = useState(false);
   const [run, setRun] = useState(0); // リトライ/タイトル復帰ごとに増やすタイマー識別子
@@ -191,6 +201,8 @@ function App() {
     stopAllSfx();
     setImpacted(false);
     setCleared(false);
+    setRescued(false);
+    lastRescue.current = false;
     setRun((r) => r + 1);
     setPaused(false);
     unlockSfx(); // クリック/タップ/キー操作の中で再生(自動再生制限対策)
@@ -220,8 +232,11 @@ function App() {
   // 溜め明けに結果を発表(フェイントは4問目の正解時のみ)
   usePausableTimeout(phase === 'suspense' && !!q, `s-${run}-${index}`, SUSPENSE_MS, paused, () => {
     const ok = picked === q.answer;
-    playSfx(ok);
-    setPhase(ok ? (index === FEINT_INDEX ? 'feint' : 'forward') : 'fall');
+    // 正解でも一定確率で「落ちて助かる」演出(WebGL が使えるときのみ)。4問目は必ずフェイントか救済
+    const rescue = ok && use3d && RESCUE_QUERY !== '0' && (RESCUE_QUERY === '1' || Math.random() < (lastRescue.current ? RESCUE_P_AFTER : RESCUE_P));
+    if (ok) lastRescue.current = rescue;
+    if (!rescue) playSfx(ok); // 救済は結果発表では鳴らさず、助かった瞬間に鳴らす
+    setPhase(!ok ? 'fall' : rescue ? 'rescue' : index === FEINT_INDEX ? 'feint' : 'forward');
   });
 
   // 制限時間(一時停止中は経過を保持)
@@ -263,8 +278,10 @@ function App() {
     }
   });
   const fallKey = `fall-${run}-${index}`;
-  const onCue = useCallback((cue: 'fall' | 'impact' | 'arrive') => {
+  const onCue = useCallback((cue: 'fall' | 'impact' | 'arrive' | 'rescued' | 'rescueEnd') => {
     onCave3dCue(cue);
+    if (cue === 'rescued') setRescued(true);
+    if (cue === 'rescueEnd') setPhase((p) => (p === 'rescue' ? 'forward' : p)); // 助かったら走り続けて次へ
     if (cue === 'impact') setImpacted(true);
     if (cue === 'arrive') setCleared(true);
   }, []);
@@ -275,6 +292,7 @@ function App() {
   usePausableTimeout(phase === 'fall' && !use3d, `${fallKey}-c1`, 1800, paused, () => onCave3dCue('fall'));
   usePausableTimeout(phase === 'fall' && !use3d, `${fallKey}-c2`, 3000, paused, () => onCave3dCue('impact'));
   usePausableTimeout(phase === 'fall' && !use3d, fallKey, 3700, paused, () => setPhase('gameover'));
+  usePausableTimeout(phase === 'rescue', `rescue-${run}-${index}`, 10000, paused, () => setPhase('forward')); // 保険
   usePausableTimeout(phase === 'clear' && !use3d, `clear-${run}`, 1500, paused, () => onCue('arrive')); // CSS 背景では時間で CLEARED
 
   const introT = usePhaseClock(phase === 'intro', `i-${run}-${index}`, paused);
@@ -285,7 +303,7 @@ function App() {
     if (phase === 'intro' && introT >= introTotal) setPhase('question'); // 提示が終わってからタイマー開始
   }, [phase, introT, introTotal]);
 
-  const canPause = (phase === 'clear' && !cleared) || phase === 'intro' || phase === 'question' || phase === 'suspense' || phase === 'forward' || phase === 'feint' || phase === 'fall';
+  const canPause = (phase === 'clear' && !cleared) || phase === 'intro' || phase === 'question' || phase === 'suspense' || phase === 'forward' || phase === 'feint' || phase === 'rescue' || phase === 'fall';
   const pause = useCallback(() => {
     setPaused(true);
     bgm.pause();
@@ -303,6 +321,7 @@ function App() {
     stopAllSfx();
     resumeSfxList = [];
     setCleared(false);
+    setRescued(false);
     setPhase('title');
   }, []);
 
@@ -329,7 +348,7 @@ function App() {
   }, [phase, answer, start, canPause, paused, pause, resume, cleared]);
 
   const playing = phase !== 'title' && !!q;
-  const judged = phase === 'forward' || phase === 'feint' || phase === 'fall';
+  const judged = phase === 'forward' || phase === 'feint' || phase === 'rescue' || phase === 'fall';
   const cardState = (i: number): 'idle' | 'picked' | 'correct' | 'wrong' | 'dim' => {
     if (phase === 'suspense') return picked === i ? 'picked' : 'dim';
     if (!judged || !q) return 'idle';
@@ -340,7 +359,7 @@ function App() {
     mode: phase === 'forward' ? 'fast' : phase === 'intro' || phase === 'question' || phase === 'suspense' ? 'run' : 'stop',
     suspense: phase === 'suspense',
     paused,
-    event: phase === 'fall' || phase === 'gameover' ? 'fall' : phase === 'feint' ? 'feint' : phase === 'clear' ? 'clear' : 'none',
+    event: phase === 'fall' || phase === 'gameover' ? 'fall' : phase === 'feint' ? 'feint' : phase === 'rescue' ? 'rescue' : phase === 'clear' ? 'clear' : 'none',
   };
   // 看板・カード・問題番号の姿勢(intro: 登場 / forward: 退場 / それ以外: 静止)
   const exitU = phase === 'forward' && !reduceMotion ? Math.min(1, Math.max(0, (fwdT - FWD_GLOW_S) / 0.7)) : 0;
@@ -369,7 +388,7 @@ function App() {
   const abyss = !use3d && (phase === 'fall' || phase === 'feint');
 
   return (
-    <div className={`stage ${paused ? 'paused' : ''} ${phase === 'forward' ? 'fast' : phase === 'intro' || phase === 'question' || phase === 'suspense' ? 'run' : ''} ${phase === 'feint' || phase === 'suspense' ? 'tense' : ''} ${phase === 'fall' ? 'falling' : ''}`}>
+    <div className={`stage ${paused ? 'paused' : ''} ${phase === 'forward' ? 'fast' : phase === 'intro' || phase === 'question' || phase === 'suspense' ? 'run' : ''} ${phase === 'feint' || phase === 'rescue' || phase === 'suspense' ? 'tense' : ''} ${phase === 'fall' ? 'falling' : ''}`}>
       {use3d ? (
         <Cave3D control={caveControl} onFail={fail3d} onCue={onCue} />
       ) : (
@@ -441,6 +460,11 @@ function App() {
           {phase === 'feint' && (
             <motion.div className="callout" initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}>
               あぶない…！
+            </motion.div>
+          )}
+          {phase === 'rescue' && (
+            <motion.div key={rescued ? 'saved' : 'danger'} className={`callout ${rescued ? 'ok' : ''}`} initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}>
+              {rescued ? '助かった！' : 'あぶない…！'}
             </motion.div>
           )}
           {phase === 'forward' && correct && (

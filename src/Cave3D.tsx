@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import type * as THREE_NS from 'three';
 
 export type RunMode = 'stop' | 'run' | 'fast';
-export type CaveEvent = 'none' | 'fall' | 'feint' | 'clear';
+export type CaveEvent = 'none' | 'fall' | 'feint' | 'clear' | 'rescue';
 export type CaveControl = { mode: RunMode; suspense: boolean; paused: boolean; event: CaveEvent };
 
 // 速度(ワールド単位/秒)と枕木間隔。間隔が一定なので速くても規則的に流れる
@@ -23,6 +23,7 @@ const FEINT_GAP = 9; // フェイント時に床が無くなる長さ(橋渡し)
 const OFF = 1e5;
 const ROOM_Z = -9; // 財宝の山の中心(到着時の画面座標)
 const ROOM_START = -46;
+const CATCH_DROP = 6.8; // 溶岩の手前でレールが受け止める高さ(落下量)
 const smooth = (k: number) => (k <= 0 ? 0 : k >= 1 ? 1 : k * k * (3 - 2 * k));
 
 export const hasWebGL = () => {
@@ -35,7 +36,7 @@ export const hasWebGL = () => {
 };
 
 /** 3D の洞窟トンネル。three.js は動的 import(読み込み前/失敗時は onFail で CSS 背景へ) */
-export function Cave3D({ control, onFail, onCue }: { control: React.MutableRefObject<CaveControl>; onFail: () => void; onCue: (cue: 'fall' | 'impact' | 'arrive') => void }) {
+export function Cave3D({ control, onFail, onCue }: { control: React.MutableRefObject<CaveControl>; onFail: () => void; onCue: (cue: 'fall' | 'impact' | 'arrive' | 'rescued' | 'rescueEnd') => void }) {
   const cueRef = useRef(onCue);
   cueRef.current = onCue;
   const host = useRef<HTMLDivElement>(null);
@@ -343,6 +344,31 @@ void main(){
       scene.add(sparks);
       disposables.push(sparkGeo, sparkMat);
 
+      // ---------- 救済: 下からせり上がる新しいレール ----------
+      const qPlane = new T.Plane(new T.Vector3(0, 0, 1), 0); // 保持: z >= zf(手前から奥へ組み上がる)
+      const qRailMat = railMat.clone();
+      qRailMat.clippingPlanes = [qPlane];
+      qRailMat.clipIntersection = false;
+      const qSleeperMat = sleeperMat.clone();
+      qSleeperMat.clippingPlanes = [qPlane];
+      qSleeperMat.clipIntersection = false;
+      const rescueGroup = new T.Group();
+      rescueGroup.visible = false;
+      [-GAUGE, GAUGE].forEach((x) => {
+        const m = new T.Mesh(railGeo, qRailMat);
+        m.position.set(x, FLOOR_Y + 0.17, Z_NEAR - LENGTH / 2);
+        rescueGroup.add(m);
+      });
+      const qSleepers = new T.InstancedMesh(sleeperGeo, qSleeperMat, sleeperCount);
+      qSleepers.frustumCulled = false;
+      rescueGroup.add(qSleepers);
+      scene.add(rescueGroup);
+      disposables.push(qRailMat, qSleeperMat);
+      let dropC = 0;
+      let dropV = 0;
+      let dropFinal = 0;
+      let rescued = false;
+
       // ---------- 財宝部屋(クリア演出): 金貨・金塊の山と宝箱 ----------
       const room = new T.Group();
       room.visible = false;
@@ -492,6 +518,8 @@ void main(){
       let stageT = 0;
       let edgeW = 0;
       let distStart = 0;
+      const stageT0 = (dr: number) => Math.sqrt((2 * dr) / GRAVITY); // 落下量から経過時間を逆算
+      let wasRescue = false;
       let drop = 0;
       let dropHold = 0;
       let pitchX = 0;
@@ -504,7 +532,7 @@ void main(){
         evT = stage = stageT = 0;
         drop = dropHold = pitchX = fovX = evShake = glow = flashV = omenK = 0;
         setGap(-OFF, -OFF * 2, false);
-        const on = ev === 'fall' || ev === 'feint';
+        const on = ev === 'fall' || ev === 'feint' || ev === 'rescue';
         lava.visible = sparks.visible = on;
         pitWalls.forEach((w) => (w.m.visible = on));
         (scene.fog as THREE_NS.Fog).near = 5;
@@ -519,10 +547,18 @@ void main(){
         roomState.rain = false;
         rp.forEach((c) => (c.y = -99));
         distStart = dist;
+        rescueGroup.visible = false;
+        rescued = false;
+        dropV = 0;
         camera.fov = baseFov;
         camera.updateProjectionMatrix();
         if (glowEl.current) glowEl.current.style.opacity = '0';
-        if (flashEl.current) flashEl.current.style.opacity = '0';
+        if (flashEl.current) {
+          // 救済演出の後はオレンジのフラッシュからゆっくり戻す(場面転換を隠す)
+          flashEl.current.style.transition = ev === 'none' && wasRescue ? 'opacity .55s' : 'none';
+          flashEl.current.style.opacity = '0';
+        }
+        wasRescue = ev === 'rescue';
       };
 
       const frame = () => {
@@ -594,11 +630,12 @@ void main(){
           evT += dt;
           const k = Math.min(1, evT / OMEN_S);
           omenK = smooth(k);
-          const eEnd = ev === 'fall' ? -9 : -6;
+          const fallish = ev === 'fall' || ev === 'rescue';
+          const eEnd = fallish ? -9 : -6;
           if (evT < OMEN_S) edgeW = -38 + (eEnd + 38) * (1 - (1 - k) * (1 - k)) - dist; // 崩落が手前へ迫る
           const e1 = edgeW + dist;
-          const e2 = ev === 'fall' ? -OFF * 2 : e1 - FEINT_GAP;
-          if (ev === 'fall') {
+          const e2 = fallish ? -OFF * 2 : e1 - FEINT_GAP;
+          if (fallish) {
             setGap(e1, e2, true);
             if (stage === 0) {
               override = evT < OMEN_S ? 7 : 8.5;
@@ -615,12 +652,53 @@ void main(){
               fovX = 16 * smooth(stageT / 1.2);
               evShake = 0.12 + 0.25 * Math.min(1, stageT / 1.2);
               glow = Math.min(1, 0.3 + stageT * 0.7);
-              if (0.05 - drop <= LAVA_Y + 1.4) {
+              if (ev === 'rescue' && drop >= CATCH_DROP) {
+                // 溶岩の手前で下から新しいレールがせり上がり、ガクンと受け止める
+                stage = 3;
+                stageT = 0;
+                dropC = drop;
+                dropV = GRAVITY * stageT0(drop);
+                dropFinal = drop + 0.6;
+                rescued = true;
+                cueRef.current('rescued');
+              } else if (ev === 'fall' && 0.05 - drop <= LAVA_Y + 1.4) {
                 stage = 2;
                 stageT = 0;
                 dropHold = drop;
                 cueRef.current('impact'); // 溶岩に突入
               }
+            } else if (stage === 3) {
+              // 救済: ばねで受け止める + レールの組み上がり + 水平に戻る
+              stageT += dt;
+              const k2 = Math.min(1, stageT / 0.8);
+              const rise = 1 - (1 - k2) * (1 - k2) * (1 - k2);
+              rescueGroup.visible = true;
+              rescueGroup.position.y = 0.05 - dropFinal - 0.05 + (1 - rise) * -6.5;
+              qPlane.constant = -(CAM_Z - (2 + stageT * 45));
+              const acc = 140 * (dropFinal - drop) - 15 * dropV;
+              dropV += acc * dt;
+              drop += dropV * dt;
+              pitchX -= pitchX * Math.min(1, dt * 3.2);
+              fovX -= fovX * Math.min(1, dt * 2.5);
+              evShake = Math.max(evShake - dt * 0.35, 0.18) + (stageT < 0.08 ? 0.4 : 0);
+              glow -= (glow - 0.6) * Math.min(1, dt * 2);
+              override = 2.5 + Math.min(1, stageT / 0.9) * 8;
+              if (stageT > 1.9) {
+                stage = 4;
+                stageT = 0;
+              }
+            } else if (stage === 4) {
+              // 場面転換: オレンジのフラッシュで隠してから通常のトンネルへ
+              stageT += dt;
+              override = 10;
+              flashV = Math.min(1, stageT / 0.3);
+              if (stageT > 0.35) {
+                stage = 5;
+                cueRef.current('rescueEnd');
+              }
+            } else if (stage === 5) {
+              override = 10;
+              flashV = 1;
             } else {
               stageT += dt;
               override = 0;
@@ -689,6 +767,14 @@ void main(){
           sleepers.setMatrixAt(i, mtx);
         }
         sleepers.instanceMatrix.needsUpdate = true;
+        if (rescueGroup.visible) {
+          for (let i = 0; i < sleeperCount; i++) {
+            const z = Z_NEAR - LENGTH + ((dist + i * SLEEPER_GAP) % LENGTH);
+            mtx.makeTranslation(0, FLOOR_Y + 0.06, z);
+            qSleepers.setMatrixAt(i, mtx);
+          }
+          qSleepers.instanceMatrix.needsUpdate = true;
+        }
 
         torches.forEach((t, i) => {
           t.z = Z_NEAR - LENGTH + ((dist + i * TORCH_GAP + 4) % LENGTH);
