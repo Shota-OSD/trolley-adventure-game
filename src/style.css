@@ -33,6 +33,10 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;touch-
 .falling .cave{animation:shake .15s linear 6}
 @keyframes shake{0%,100%{transform:translate(0)}25%{transform:translate(-3px,2px)}75%{transform:translate(3px,-2px)}}
 
+/* ---- bgm ---- */
+.mute{position:absolute;z-index:11;right:max(env(safe-area-inset-right),8px);bottom:max(env(safe-area-inset-bottom),8px);width:44px;height:44px;border-radius:50%;font-size:22px;background:rgba(0,0,0,.65);border:2px solid #b8a62a}
+.credit{position:absolute;z-index:11;left:max(env(safe-area-inset-left),8px);bottom:max(env(safe-area-inset-bottom),6px);font-size:11px;color:rgba(255,255,255,.7);text-shadow:0 1px 2px #000;pointer-events:none}
+
 /* ---- sign ---- */
 .sign-wrap{position:relative;z-index:3;padding-top:max(env(safe-area-inset-top),6px)}
 .chain{height:34px;margin:0 -10px;background:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='64' height='34'><ellipse cx='32' cy='17' rx='27' ry='11' fill='none' stroke='%232a2306' stroke-width='9'/><ellipse cx='32' cy='17' rx='27' ry='11' fill='none' stroke='%23b8a62a' stroke-width='6'/></svg>") repeat-x center/64px 34px;filter:drop-shadow(0 3px 2px rgba(0,0,0,.6))}

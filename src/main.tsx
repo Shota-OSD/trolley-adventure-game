@@ -14,6 +14,14 @@ const TIME_LIMIT = 5000;
 const FEINT_INDEX = 3; // 4問目
 const PHASE_MS = { forward: 1300, feint: 3000, fall: 2400 };
 
+// BGM は1つのインスタンスを使い回す(リトライしても二重再生しない)
+const bgm = new Audio(`${import.meta.env.BASE_URL}maou_bgm_fantasy12.mp3`);
+bgm.loop = true;
+bgm.volume = 0.4;
+const startBgm = () => {
+  if (bgm.paused) void bgm.play().catch(() => {});
+};
+
 const shuffle = <T,>(arr: T[]): T[] => {
   const a = [...arr];
   for (let i = a.length - 1; i > 0; i--) {
@@ -99,10 +107,16 @@ function App() {
   const [timedOut, setTimedOut] = useState(false);
   const [remaining, setRemaining] = useState(TIME_LIMIT);
 
+  const [muted, setMuted] = useState(false);
+  useEffect(() => {
+    bgm.muted = muted;
+  }, [muted]);
+
   const q = questions[index];
   const correct = picked !== null && q && picked === q.answer;
 
   const start = useCallback(() => {
+    startBgm(); // クリック/タップ/キー操作の中で再生(自動再生制限対策)
     setQuestions(pickQuestions());
     setIndex(0);
     setPicked(null);
@@ -199,6 +213,11 @@ function App() {
         <div className="torch torch-l"><i>🔥</i></div>
         <div className="torch torch-r"><i>🔥</i></div>
       </div>
+
+      <button type="button" className="mute" onClick={() => setMuted((m) => !m)} aria-label={muted ? 'BGMをオンにする' : 'BGMをミュートする'} aria-pressed={muted}>
+        {muted ? '🔇' : '🔊'}
+      </button>
+      <div className="credit">BGM: 魔王魂</div>
 
       <header className="sign-wrap">
         <div className="chain" />
