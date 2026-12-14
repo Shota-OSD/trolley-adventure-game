@@ -8,14 +8,14 @@ import './style.css';
 type Choice = { label: string; emoji?: string; image?: string };
 type RawQuestion = { id: number; genre: string; question: string; choices: Choice[]; answer: number };
 type Question = { id: number; question: string; choices: Choice[]; answer: number };
-type Phase = 'title' | 'question' | 'suspense' | 'forward' | 'feint' | 'fall' | 'gameover' | 'clear';
+type Phase = 'title' | 'intro' | 'question' | 'suspense' | 'forward' | 'feint' | 'fall' | 'gameover' | 'clear';
 
 const TOTAL = 5;
 const TIME_LIMIT_SEC = 15; // 1問の制限時間(秒)
 const TIME_LIMIT = TIME_LIMIT_SEC * 1000;
 const FEINT_INDEX = 3; // 4問目
 const SUSPENSE_MS = 5000; // 選択後の溜め
-const PHASE_MS = { forward: 1300, feint: 4300, fall: 4400 };
+const PHASE_MS = { forward: 1500, feint: 4300, fall: 4400 };
 
 // BGM は1つのインスタンスを使い回す(リトライしても二重再生しない)
 const bgm = new Audio(`${import.meta.env.BASE_URL}maou_bgm_fantasy12.mp3`);
@@ -62,6 +62,45 @@ const usePausableTimeout = (active: boolean, key: string, ms: number, paused: bo
   }, [active, paused, key, ms]);
 };
 
+// ---- 問題提示の演出(時間駆動。一時停止に対応するため motion ではなく自前のクロックで動かす) ----
+const reduceMotion = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const SIGN_DROP_S = 0.5; // タイプ開始(看板が降りてくる間)
+const CARD_GAP_S = 0.16; // 左右カードの時間差
+const CARD_DONE_S = 0.8; // 右カードが入りきるまで
+const FWD_GLOW_S = 0.7; // 正解カードが光る時間(その後に流れて切替)
+const typeSpeed = (len: number) => Math.min(0.07, 1.6 / Math.max(1, len)); // 秒/文字(長文は速くして上限1.6秒)
+const introLayout = (len: number) => {
+  const typeEnd = SIGN_DROP_S + len * typeSpeed(len);
+  const cardStart = typeEnd + 0.15;
+  return { typeEnd, cardStart, total: cardStart + CARD_GAP_S + CARD_DONE_S };
+};
+/** 0→1 に行き過ぎて戻る(バウンド付きで止まる)曲線。t は秒 */
+const spring = (t: number) => (t <= 0 ? 0 : 1 - Math.exp(-6 * t) * Math.cos(10 * t));
+
+/** 一時停止に対応した経過秒クロック(active の間だけ進み、key が変わるとリセット) */
+const usePhaseClock = (active: boolean, key: string, paused: boolean) => {
+  const [t, setT] = useState(0);
+  const st = useRef({ key: '', elapsed: 0 });
+  useEffect(() => {
+    if (!active || paused) return;
+    if (st.current.key !== key) {
+      st.current = { key, elapsed: 0 };
+      setT(0);
+    }
+    const t0 = performance.now();
+    const base = st.current.elapsed;
+    let raf = 0;
+    const tick = () => {
+      st.current.elapsed = base + (performance.now() - t0) / 1000;
+      setT(st.current.elapsed);
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [active, paused, key]);
+  return active && st.current.key === key ? t : 0;
+};
+
 const shuffle = <T,>(arr: T[]): T[] => {
   const a = [...arr];
   for (let i = a.length - 1; i > 0; i--) {
@@ -82,25 +121,17 @@ const pickQuestions = (): Question[] =>
 
 const assetUrl = (p: string) => `${import.meta.env.BASE_URL}${p.replace(/^\//, '')}`;
 
-function Card({ choice, side, state, disabled, onPick }: { choice: Choice; side: 'left' | 'right'; state: 'idle' | 'picked' | 'correct' | 'wrong' | 'dim'; disabled: boolean; onPick: () => void }) {
+function Card({ choice, side, state, disabled, onPick, slide }: { choice: Choice; side: 'left' | 'right'; state: 'idle' | 'picked' | 'correct' | 'wrong' | 'dim'; disabled: boolean; onPick: () => void; slide: { x: number; o: number } }) {
   return (
-    <motion.button
-      type="button"
-      className={`card card-${side} ${state}`}
-      disabled={disabled}
-      onClick={onPick}
-      aria-label={`${side === 'left' ? '左' : '右'}：${choice.label}`}
-      initial={{ opacity: 0, y: 40, scale: 0.9 }}
-      animate={state === 'wrong' ? { x: [0, -12, 12, -8, 8, 0], opacity: 1, y: 0, scale: 1 } : { opacity: 1, y: 0, scale: 1 }}
-      transition={{ duration: state === 'wrong' ? 0.4 : 0.35 }}
-      whileTap={disabled ? undefined : { scale: 0.96 }}
-    >
-      <span className="card-art">
-        {choice.image ? <img src={assetUrl(choice.image)} alt="" draggable={false} /> : <span className="card-emoji">{choice.emoji ?? '❓'}</span>}
-      </span>
-      <span className="card-label">{choice.label}</span>
-      <span className="card-key">{side === 'left' ? '←' : '→'}</span>
-    </motion.button>
+    <div className="card-slot" style={{ transform: `translateX(${slide.x}vw)`, opacity: slide.o }}>
+      <button type="button" className={`card card-${side} ${state}`} disabled={disabled} onClick={onPick} aria-label={`${side === 'left' ? '左' : '右'}：${choice.label}`}>
+        <span className="card-art">
+          {choice.image ? <img src={assetUrl(choice.image)} alt="" draggable={false} /> : <span className="card-emoji">{choice.emoji ?? '❓'}</span>}
+        </span>
+        <span className="card-label">{choice.label}</span>
+        <span className="card-key">{side === 'left' ? '←' : '→'}</span>
+      </button>
+    </div>
   );
 }
 
@@ -135,7 +166,7 @@ function App() {
     setPicked(null);
     setTimedOut(false);
     setRemaining(TIME_LIMIT);
-    setPhase('question');
+    setPhase('intro');
   }, []);
 
   const answer = useCallback(
@@ -195,12 +226,20 @@ function App() {
       setIndex(index + 1);
       setPicked(null);
       setTimedOut(false);
-      setPhase('question');
+      setPhase('intro');
     }
   });
   usePausableTimeout(phase === 'fall', `fall-${run}-${index}`, PHASE_MS.fall, paused, () => setPhase('gameover'));
 
-  const canPause = phase === 'question' || phase === 'suspense' || phase === 'forward' || phase === 'feint' || phase === 'fall';
+  const introT = usePhaseClock(phase === 'intro', `i-${run}-${index}`, paused);
+  const fwdT = usePhaseClock(phase === 'forward', `f-${run}-${index}`, paused);
+  const layout = introLayout(q ? q.question.length : 0);
+  const introTotal = reduceMotion ? 0.3 : layout.total;
+  useEffect(() => {
+    if (phase === 'intro' && introT >= introTotal) setPhase('question'); // 提示が終わってからタイマー開始
+  }, [phase, introT, introTotal]);
+
+  const canPause = phase === 'intro' || phase === 'question' || phase === 'suspense' || phase === 'forward' || phase === 'feint' || phase === 'fall';
   const pause = useCallback(() => {
     setPaused(true);
     bgm.pause();
@@ -247,16 +286,39 @@ function App() {
     return picked === i ? 'wrong' : 'dim';
   };
   caveControl.current = {
-    mode: phase === 'forward' ? 'fast' : phase === 'question' || phase === 'suspense' ? 'run' : 'stop',
+    mode: phase === 'forward' ? 'fast' : phase === 'intro' || phase === 'question' || phase === 'suspense' ? 'run' : 'stop',
     suspense: phase === 'suspense',
     paused,
     event: phase === 'fall' || phase === 'gameover' ? 'fall' : phase === 'feint' ? 'feint' : 'none',
   };
+  // 看板・カード・問題番号の姿勢(intro: 登場 / forward: 退場 / それ以外: 静止)
+  const exitU = phase === 'forward' && !reduceMotion ? Math.min(1, Math.max(0, (fwdT - FWD_GLOW_S) / 0.7)) : 0;
+  const exitE = exitU * exitU * exitU;
+  let signY = -exitE * 420;
+  let signRot = 0;
+  let typed = q ? q.question.length : 0;
+  let badge = 1;
+  const slideOf = (side: number): { x: number; o: number } => {
+    if (phase === 'intro' && !reduceMotion) {
+      const tc = introT - layout.cardStart - (side > 0 ? CARD_GAP_S : 0);
+      if (tc <= 0) return { x: side * 80, o: 0 };
+      return { x: side * 80 * (1 - spring(tc * 1.25)), o: Math.min(1, tc * 8) };
+    }
+    return { x: side * 115 * exitE, o: 1 - 0.4 * exitU };
+  };
+  if (phase === 'intro' && !reduceMotion) {
+    const p = spring(introT * 1.6);
+    signY = (1 - p) * -360;
+    const ts = introT - 0.25;
+    signRot = ts > 0 ? 3.2 * Math.exp(-2.4 * ts) * Math.sin(10 * ts) : 0;
+    typed = Math.max(0, Math.min(q.question.length, Math.floor((introT - SIGN_DROP_S) / typeSpeed(q.question.length))));
+    badge = Math.max(0, spring((introT - 0.1) * 1.7));
+  }
   const urgent = remaining < 3000;
   const abyss = !use3d && (phase === 'fall' || phase === 'feint');
 
   return (
-    <div className={`stage ${paused ? 'paused' : ''} ${phase === 'forward' ? 'fast' : phase === 'question' || phase === 'suspense' ? 'run' : ''} ${phase === 'feint' || phase === 'suspense' ? 'tense' : ''} ${phase === 'fall' ? 'falling' : ''}`}>
+    <div className={`stage ${paused ? 'paused' : ''} ${phase === 'forward' ? 'fast' : phase === 'intro' || phase === 'question' || phase === 'suspense' ? 'run' : ''} ${phase === 'feint' || phase === 'suspense' ? 'tense' : ''} ${phase === 'fall' ? 'falling' : ''}`}>
       {use3d ? (
         <Cave3D control={caveControl} onFail={fail3d} />
       ) : (
@@ -278,22 +340,29 @@ function App() {
 
       <header className="sign-wrap">
         <div className="chain" />
-        <div className="sign">
-          <AnimatePresence mode="wait">
-            <motion.h1 key={playing ? q.id : 'title'} initial={{ opacity: 0, y: -14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }}>
-              {playing ? q.question : 'トロッコアドベンチャー'}
-            </motion.h1>
-          </AnimatePresence>
+        <div className="sign" style={{ transform: `translateY(${signY}px) rotate(${signRot}deg)` }}>
+          <i className="chain-v chain-v-l" />
+          <i className="chain-v chain-v-r" />
+          <h1 aria-label={playing ? q.question : undefined}>
+            {playing ? (
+              <>
+                <span>{q.question.slice(0, typed)}</span>
+                <span className="ghost">{q.question.slice(typed)}</span>
+              </>
+            ) : (
+              'トロッコアドベンチャー'
+            )}
+          </h1>
         </div>
         <div className="chain" />
       </header>
 
       {playing && (
         <div className="hud">
-          <span className="hud-step">第 {index + 1} 問 / {TOTAL}</span>
+          <span className="hud-step" style={{ transform: `scale(${badge})`, opacity: Math.min(1, badge * 2) }}>第 {index + 1} 問 / 全{TOTAL}問</span>
           <div className={`timer ${urgent ? 'urgent' : ''}`} role="timer" aria-label="残り時間">
             <div className="timer-bar" style={{ transform: `scaleX(${phase === 'question' || phase === 'suspense' ? remaining / TIME_LIMIT : judged ? 0 : 1})` }} />
-            <span className="timer-num">{phase === 'question' || phase === 'suspense' ? Math.ceil(remaining / 1000) : '-'}</span>
+            <span className="timer-num">{phase === 'question' || phase === 'suspense' ? Math.ceil(remaining / 1000) : phase === 'intro' ? TIME_LIMIT_SEC : '-'}</span>
           </div>
           {canPause && (
             <button type="button" className="pause" onClick={pause} aria-label="一時停止">⏸</button>
@@ -303,9 +372,9 @@ function App() {
 
       <main className="board">
         {playing && (
-          <div className="cards" key={q.id}>
+          <div className="cards">
             {q.choices.map((c, i) => (
-              <Card key={i} choice={c} side={i === 0 ? 'left' : 'right'} state={cardState(i)} disabled={phase !== 'question' || paused} onPick={() => answer(i)} />
+              <Card key={i} choice={c} side={i === 0 ? 'left' : 'right'} state={cardState(i)} disabled={phase !== 'question' || paused} onPick={() => answer(i)} slide={slideOf(i === 0 ? -1 : 1)} />
             ))}
           </div>
         )}
