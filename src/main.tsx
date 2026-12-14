@@ -491,9 +491,6 @@ function App() {
       {playing && phase !== 'clear' && (
         <div className="hud">
           <span className="hud-step" style={{ transform: `scale(${badge})`, opacity: Math.min(1, badge * 2) }}>第 {index + 1} 問 / 全{TOTAL}問</span>
-          <div className={`timer ${urgent ? 'urgent' : ''} ${running ? '' : 'idle'}`} role="timer" aria-label="残り時間">
-            <span key={secLabel} className="timer-num">{secLabel}</span>
-          </div>
           {canPause && (
             <button type="button" className="pause" onClick={pause} aria-label="一時停止">⏸</button>
           )}
@@ -506,6 +503,11 @@ function App() {
             {q.choices.map((c, i) => (
               <Card key={i} choice={c} side={i === 0 ? 'left' : 'right'} state={cardState(i)} disabled={phase !== 'question' || paused} onPick={() => answer(i)} slide={slideOf(i === 0 ? -1 : 1)} />
             ))}
+          </div>
+        )}
+        {(phase === 'intro' || phase === 'question') && (
+          <div className={`timer ${urgent ? 'urgent' : ''} ${running ? '' : 'idle'}`} role="timer" aria-label="残り時間">
+            <span key={secLabel} className="timer-num">{secLabel}</span>
           </div>
         )}
         <AnimatePresence>
