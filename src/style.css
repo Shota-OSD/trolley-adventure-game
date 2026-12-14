@@ -62,10 +62,12 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;touch-
 /* ---- hud ---- */
 .hud{position:relative;z-index:3;display:flex;align-items:center;justify-content:center;gap:12px;padding:16px 16px 0}
 .hud-step{display:inline-block;transform-origin:center;font-weight:700;background:rgba(0,0,0,.6);border:2px solid #b8a62a;border-radius:999px;padding:4px 14px;font-size:clamp(12px,1.6vw,18px);white-space:nowrap}
-.timer{position:relative;flex:0 1 420px;height:26px;border-radius:999px;background:rgba(0,0,0,.65);border:2px solid #b8a62a;overflow:hidden}
-.timer-bar{position:absolute;inset:0;transform-origin:left;background:linear-gradient(90deg,#3ecf5a,#e6d83a);transition:transform .06s linear}
-.timer.urgent .timer-bar{background:linear-gradient(90deg,#e23b2e,#ff8a3a)}
-.timer-num{position:absolute;inset:0;display:grid;place-items:center;font-weight:900;font-size:17px;text-shadow:0 1px 3px #000}
+.timer{min-width:2.2em;text-align:center;line-height:1}
+.timer-num{display:inline-block;font-weight:900;font-size:clamp(40px,7vw,72px);font-variant-numeric:tabular-nums;color:#ffe03a;
+  -webkit-text-stroke:2px #5a3a00;paint-order:stroke fill;text-shadow:0 0 14px rgba(255,200,40,.7),0 4px 6px rgba(0,0,0,.8)}
+.timer.idle .timer-num{opacity:.55}
+.timer.urgent .timer-num{color:#ff2a1a;-webkit-text-stroke-color:#3a0200;text-shadow:0 0 16px rgba(255,60,30,.95),0 4px 6px rgba(0,0,0,.8);animation:tick-pulse 1s ease-out}
+@keyframes tick-pulse{0%{transform:scale(1.5);opacity:1}35%{transform:scale(1);opacity:1}65%{opacity:.35}100%{transform:scale(1);opacity:1}}
 
 /* ---- board ---- */
 .board{position:relative;z-index:2;flex:1;min-height:0}
@@ -162,6 +164,6 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;touch-
   .abyss{bottom:30%;width:40%}
     .card-key{display:none}
   .hud{padding-top:10px}
-  .timer{height:22px}
+  .timer-num{font-size:clamp(36px,11vw,56px)}
 }
-@media (prefers-reduced-motion:reduce){.fast .rails::before,.run .rails::before,.fast .wall,.card.picked,.card.correct,.card.wrong,.callout.suspense,.tense .cave,.falling .cave,.torch i{animation:none}}
+@media (prefers-reduced-motion:reduce){.timer.urgent .timer-num{animation:none}.fast .rails::before,.run .rails::before,.fast .wall,.card.picked,.card.correct,.card.wrong,.callout.suspense,.tense .cave,.falling .cave,.torch i{animation:none}}

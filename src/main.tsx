@@ -398,7 +398,9 @@ function App() {
     typed = Math.max(0, Math.min(q.question.length, Math.floor((introT - SIGN_DROP_S) / typeSpeed(q.question.length))));
     badge = Math.max(0, spring((introT - 0.1) * 1.7));
   }
-  const urgent = remaining < 3000;
+  const running = phase === 'question' || phase === 'suspense';
+  const secLabel = running ? Math.ceil(remaining / 1000) : phase === 'intro' ? TIME_LIMIT_SEC : '-';
+  const urgent = running && Math.ceil(remaining / 1000) <= 5; // 残り5秒以下で赤+脈動
   const abyss = !use3d && (phase === 'fall' || phase === 'feint');
 
   return (
@@ -447,9 +449,8 @@ function App() {
       {playing && phase !== 'clear' && (
         <div className="hud">
           <span className="hud-step" style={{ transform: `scale(${badge})`, opacity: Math.min(1, badge * 2) }}>第 {index + 1} 問 / 全{TOTAL}問</span>
-          <div className={`timer ${urgent ? 'urgent' : ''}`} role="timer" aria-label="残り時間">
-            <div className="timer-bar" style={{ transform: `scaleX(${phase === 'question' || phase === 'suspense' ? remaining / TIME_LIMIT : judged ? 0 : 1})` }} />
-            <span className="timer-num">{phase === 'question' || phase === 'suspense' ? Math.ceil(remaining / 1000) : phase === 'intro' ? TIME_LIMIT_SEC : '-'}</span>
+          <div className={`timer ${urgent ? 'urgent' : ''} ${running ? '' : 'idle'}`} role="timer" aria-label="残り時間">
+            <span key={secLabel} className="timer-num">{secLabel}</span>
           </div>
           {canPause && (
             <button type="button" className="pause" onClick={pause} aria-label="一時停止">⏸</button>
