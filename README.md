@@ -3,7 +3,8 @@
 2択クイズ（全5問・1問15秒）。正解でトロッコ前進、不正解・時間切れで奈落へ。4問目は正解でもフェイント演出。
 
 - `npm install && npm run dev` → http://127.0.0.1:5173/ （使用中なら次のポート）
-- `npm run build`
+- `npm run build`(公開用。base は `/trolley-adventure-game/`)
+- 公開URL: https://shota-osd.github.io/trolley-adventure-game/ (main への push で GitHub Actions が GitHub Pages にデプロイ)
 - 問題の追加: `src/data/questions.json`（形式は `src/data/README.md`）
 - 操作: PC は ←/→ キーまたはクリック、スマホはタップ
 
@@ -32,3 +33,5 @@
 - WebGL 非対応時は「助かる」は発動せず、橋(時間で結果確定)になります。
 - 確認用: URL に `?rescue=1` を付けると、正解のたびに必ず「助かる」が発動します(例: `http://127.0.0.1:5173/?rescue=1`)。`?rescue=0` で「助かる」を無効化(橋のみ)できます。
 - カウントダウン音: 残り10秒以下で秒が変わるたびに WebAudio のビープ(10〜6秒は 784Hz・gain 0.55、5秒以下は 1175Hz・gain 0.75。`src/main.tsx` の `BEEP_GAIN_NORMAL` / `BEEP_GAIN_URGENT` で調整)。ファイブボンバーから移植。音源ファイルは不要。
+
+※ 番組のスクリーンショットなどの参照画像(`reference/`)は著作物のため、リポジトリには含めていません(`.gitignore`)。落下音・着水音・正解/不正解音の配布元は要確認です。
