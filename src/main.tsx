@@ -36,6 +36,37 @@ const sfxIncorrect = mkSfx('incorrect.mp3');
 const sfxFall = mkSfx('falling-whistle.mp3'); // 崖を越えて落下開始
 const sfxSplash = mkSfx('splash.mp3'); // 溶岩へ突入
 const allSfx = [sfxCorrect, sfxIncorrect, sfxFall, sfxSplash];
+// カウントダウンのビープ(WebAudio。ファイブボンバーから移植)。残り10〜6秒は 784Hz、5秒以下は 1175Hz + 少し大きく
+let countdownCtx: AudioContext | null = null;
+let beepMuted = false;
+const initCountdownAudio = () => {
+  try {
+    countdownCtx ||= new AudioContext();
+    if (countdownCtx.state === 'suspended') void countdownCtx.resume().catch(() => {});
+  } catch {
+    /* 非対応環境では鳴らさない */
+  }
+};
+const beep = (seconds: number) => {
+  const ctx = countdownCtx;
+  if (!ctx || ctx.state !== 'running' || beepMuted) return;
+  try {
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(seconds <= 5 ? 1175 : 784, now);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(seconds <= 5 ? 0.42 : 0.32, now + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.2);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.2);
+  } catch {
+    /* ignore */
+  }
+};
+
 const unlockSfx = () =>
   allSfx.forEach((a) => {
     a.volume = 0;
@@ -185,6 +216,7 @@ function App() {
   const [muted, setMuted] = useState(false);
   const [impacted, setImpacted] = useState(false); // 溶岩に突入したか
   const lastRescue = useRef(false);
+  const lastBeep = useRef<number | null>(null); // 同じ秒に二重に鳴らさない
   const omenRef = useRef(0.7);
   const [revealed, setRevealed] = useState(false); // 結果(正誤)を見せてよい段階か
   const [rescued, setRescued] = useState(false);
@@ -194,6 +226,7 @@ function App() {
   useEffect(() => {
     bgm.muted = muted;
     allSfx.forEach((a) => (a.muted = muted));
+    beepMuted = muted;
   }, [muted]);
 
   const q = questions[index];
@@ -208,6 +241,8 @@ function App() {
     lastRescue.current = false;
     setRun((r) => r + 1);
     setPaused(false);
+    initCountdownAudio(); // 開始操作内で AudioContext を作成して resume
+    lastBeep.current = null;
     unlockSfx(); // クリック/タップ/キー操作の中で再生(自動再生制限対策)
     setQuestions(pickQuestions());
     setIndex(0);
@@ -251,6 +286,7 @@ function App() {
     const key = `q-${run}-${index}`;
     if (qTimer.current.key !== key) {
       qTimer.current = { key, elapsed: 0 };
+      lastBeep.current = null;
       setRemaining(TIME_LIMIT);
     }
     const t0 = performance.now();
@@ -261,6 +297,11 @@ function App() {
       qTimer.current.elapsed = used;
       const left = Math.max(0, TIME_LIMIT - used);
       setRemaining(left);
+      const sec = Math.ceil(left / 1000);
+      if (sec > 0 && sec <= 10 && lastBeep.current !== sec) {
+        lastBeep.current = sec;
+        beep(sec);
+      }
       if (left <= 0) answer(null);
       else raf = requestAnimationFrame(tick);
     };
@@ -331,6 +372,7 @@ function App() {
     bgm.pause();
     bgm.currentTime = 0;
     stopAllSfx();
+    lastBeep.current = null;
     resumeSfxList = [];
     setCleared(false);
     setRescued(false);
