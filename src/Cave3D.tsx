@@ -33,7 +33,9 @@ export const hasWebGL = () => {
 };
 
 /** 3D の洞窟トンネル。three.js は動的 import(読み込み前/失敗時は onFail で CSS 背景へ) */
-export function Cave3D({ control, onFail }: { control: React.MutableRefObject<CaveControl>; onFail: () => void }) {
+export function Cave3D({ control, onFail, onCue }: { control: React.MutableRefObject<CaveControl>; onFail: () => void; onCue: (cue: 'fall' | 'impact') => void }) {
+  const cueRef = useRef(onCue);
+  cueRef.current = onCue;
   const host = useRef<HTMLDivElement>(null);
   const glowEl = useRef<HTMLDivElement>(null);
   const flashEl = useRef<HTMLDivElement>(null);
@@ -420,7 +422,10 @@ void main(){
             if (stage === 0) {
               override = evT < OMEN_S ? 7 : 8.5;
               glow = 0.12 + 0.2 * omenK;
-              if (e1 >= CAM_Z - 0.25 || evT > 3.2) stage = 1;
+              if (e1 >= CAM_Z - 0.25 || evT > 3.2) {
+                stage = 1;
+                cueRef.current('fall'); // 崖を越えて落下開始
+              }
             } else if (stage === 1) {
               stageT += dt;
               override = 2.5;
@@ -433,6 +438,7 @@ void main(){
                 stage = 2;
                 stageT = 0;
                 dropHold = drop;
+                cueRef.current('impact'); // 溶岩に突入
               }
             } else {
               stageT += dt;

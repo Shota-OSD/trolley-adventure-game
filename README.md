@@ -10,6 +10,10 @@
 ## クレジット
 
 - BGM: 魔王魂（`public/maou_bgm_fantasy12.mp3`）
+- 効果音:
+  - `public/correct.mp3` / `public/incorrect.mp3` … five-bomber-game の `public/audio/` から流用(元の配布元は未確認)
+  - `public/falling-whistle.mp3` … `Motion-Falling_Whistle01-mp3.zip` 内の `Motion-Falling_Whistle01-5(Fast-Short).mp3`(配布元の記載が手元に無いため要確認。ファイル名の形式から効果音ラボ素材の可能性)
+  - `public/splash.mp3` … `水バッシャ.mp3`(配布元の記載が手元に無いため要確認)
 
 ## 演出メモ
 

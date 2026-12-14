@@ -25,11 +25,15 @@ const startBgm = () => {
   if (bgm.paused) void bgm.play().catch(() => {});
 };
 
-// 効果音(結果発表時に再生)。iOS 対策で開始操作内に無音で一度再生して解錠する
-const sfxCorrect = new Audio(`${import.meta.env.BASE_URL}correct.mp3`);
-const sfxIncorrect = new Audio(`${import.meta.env.BASE_URL}incorrect.mp3`);
+// 効果音。iOS 対策で開始操作内に無音で一度再生して解錠する
+const mkSfx = (f: string) => new Audio(`${import.meta.env.BASE_URL}${f}`);
+const sfxCorrect = mkSfx('correct.mp3');
+const sfxIncorrect = mkSfx('incorrect.mp3');
+const sfxFall = mkSfx('falling-whistle.mp3'); // 崖を越えて落下開始
+const sfxSplash = mkSfx('splash.mp3'); // 溶岩へ突入
+const allSfx = [sfxCorrect, sfxIncorrect, sfxFall, sfxSplash];
 const unlockSfx = () =>
-  [sfxCorrect, sfxIncorrect].forEach((a) => {
+  allSfx.forEach((a) => {
     a.volume = 0;
     void a.play().then(() => {
       a.pause();
@@ -39,10 +43,30 @@ const unlockSfx = () =>
       a.volume = 1;
     });
   });
-const playSfx = (ok: boolean) => {
-  const a = ok ? sfxCorrect : sfxIncorrect;
+const playAudio = (a: HTMLAudioElement) => {
   a.currentTime = 0;
   void a.play().catch(() => {});
+};
+const playSfx = (ok: boolean) => playAudio(ok ? sfxCorrect : sfxIncorrect);
+const stopAllSfx = () => allSfx.forEach((a) => {
+  a.pause();
+  a.currentTime = 0;
+});
+let resumeSfxList: HTMLAudioElement[] = [];
+const pauseSfx = () => {
+  resumeSfxList = allSfx.filter((a) => !a.paused && !a.ended);
+  resumeSfxList.forEach((a) => a.pause());
+};
+const resumeSfx = () => {
+  resumeSfxList.forEach((a) => void a.play().catch(() => {}));
+  resumeSfxList = [];
+};
+const onCave3dCue = (cue: 'fall' | 'impact') => {
+  if (cue === 'fall') playAudio(sfxFall);
+  else {
+    sfxFall.pause();
+    playAudio(sfxSplash);
+  }
 };
 
 // 一時停止に対応したタイマー。停止中は経過時間を保持し、再開時に残りだけ待つ
@@ -147,10 +171,12 @@ function App() {
   const fail3d = useCallback(() => setUse3d(false), []);
   const caveControl = useRef<CaveControl>({ mode: 'stop', suspense: false, paused: false, event: 'none' });
   const [muted, setMuted] = useState(false);
+  const [impacted, setImpacted] = useState(false); // 溶岩に突入したか
   const [paused, setPaused] = useState(false);
   const [run, setRun] = useState(0); // リトライ/タイトル復帰ごとに増やすタイマー識別子
   useEffect(() => {
     bgm.muted = muted;
+    allSfx.forEach((a) => (a.muted = muted));
   }, [muted]);
 
   const q = questions[index];
@@ -158,6 +184,8 @@ function App() {
 
   const start = useCallback(() => {
     startBgm();
+    stopAllSfx();
+    setImpacted(false);
     setRun((r) => r + 1);
     setPaused(false);
     unlockSfx(); // クリック/タップ/キー操作の中で再生(自動再生制限対策)
@@ -229,7 +257,18 @@ function App() {
       setPhase('intro');
     }
   });
-  usePausableTimeout(phase === 'fall', `fall-${run}-${index}`, PHASE_MS.fall, paused, () => setPhase('gameover'));
+  const fallKey = `fall-${run}-${index}`;
+  const onCue = useCallback((cue: 'fall' | 'impact') => {
+    onCave3dCue(cue);
+    if (cue === 'impact') setImpacted(true);
+  }, []);
+  // 3D: 溶岩突入の合図の少し後に GAME OVER。合図が来ない場合の保険は長めのタイマー
+  usePausableTimeout(phase === 'fall' && use3d && impacted, `${fallKey}-imp`, 600, paused, () => setPhase('gameover'));
+  usePausableTimeout(phase === 'fall' && use3d, `${fallKey}-max`, 8000, paused, () => setPhase('gameover'));
+  // CSS 背景(WebGL非対応)の場合は時間で擬似的に落下音→着水音→GAME OVER
+  usePausableTimeout(phase === 'fall' && !use3d, `${fallKey}-c1`, 1800, paused, () => onCave3dCue('fall'));
+  usePausableTimeout(phase === 'fall' && !use3d, `${fallKey}-c2`, 3000, paused, () => onCave3dCue('impact'));
+  usePausableTimeout(phase === 'fall' && !use3d, fallKey, 3700, paused, () => setPhase('gameover'));
 
   const introT = usePhaseClock(phase === 'intro', `i-${run}-${index}`, paused);
   const fwdT = usePhaseClock(phase === 'forward', `f-${run}-${index}`, paused);
@@ -243,15 +282,19 @@ function App() {
   const pause = useCallback(() => {
     setPaused(true);
     bgm.pause();
+    pauseSfx();
   }, []);
   const resume = useCallback(() => {
     setPaused(false);
     startBgm();
+    resumeSfx();
   }, []);
   const toTitle = useCallback(() => {
     setPaused(false);
     bgm.pause();
     bgm.currentTime = 0;
+    stopAllSfx();
+    resumeSfxList = [];
     setPhase('title');
   }, []);
 
@@ -320,7 +363,7 @@ function App() {
   return (
     <div className={`stage ${paused ? 'paused' : ''} ${phase === 'forward' ? 'fast' : phase === 'intro' || phase === 'question' || phase === 'suspense' ? 'run' : ''} ${phase === 'feint' || phase === 'suspense' ? 'tense' : ''} ${phase === 'fall' ? 'falling' : ''}`}>
       {use3d ? (
-        <Cave3D control={caveControl} onFail={fail3d} />
+        <Cave3D control={caveControl} onFail={fail3d} onCue={onCue} />
       ) : (
         <div className="cave" aria-hidden>
           <div className="tunnel" />
@@ -424,13 +467,23 @@ function App() {
           </motion.div>
         )}
         {phase === 'gameover' && (
-          <motion.div className="overlay dark" key="over" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-            <div className="panel">
-              <h2 className="over">ゲームオーバー</h2>
+          <motion.div className="overlay dark gameover" key="over" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2 }}>
+            <motion.div
+              className="go-title"
+              initial={{ scale: 3.4, opacity: 0 }}
+              animate={{ scale: [3.4, 0.9, 1.04, 1], opacity: [0, 1, 1, 1] }}
+              transition={{ duration: reduceMotion ? 0.01 : 0.7, times: [0, 0.45, 0.75, 1], ease: 'easeOut' }}
+            >
+              GAME OVER
+            </motion.div>
+            <motion.div className="go-menu" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: reduceMotion ? 0 : 0.7, duration: 0.4 }}>
               <p>{index + 1}問目で奈落へ転落…（{index}問クリア）</p>
               {q && <p className="panel-ans">正解：{q.choices[q.answer].label}</p>}
-              <button className="btn" onClick={start} autoFocus>リトライ</button>
-            </div>
+              <div className="go-btns">
+                <button className="btn" onClick={start} autoFocus>リトライ</button>
+                <button className="btn sub" onClick={toTitle}>タイトルへ</button>
+              </div>
+            </motion.div>
           </motion.div>
         )}
         {phase === 'clear' && (
