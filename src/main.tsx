@@ -75,6 +75,7 @@ const onCave3dCue = (cue: 'fall' | 'impact' | 'arrive' | 'rescued' | 'rescueEnd'
   else {
     sfxFall.pause();
     playAudio(sfxSplash);
+    window.setTimeout(() => playSfx(false), 350); // 着水音のあとに不正解音
   }
 };
 
@@ -184,6 +185,8 @@ function App() {
   const [muted, setMuted] = useState(false);
   const [impacted, setImpacted] = useState(false); // 溶岩に突入したか
   const lastRescue = useRef(false);
+  const omenRef = useRef(0.7);
+  const [revealed, setRevealed] = useState(false); // 結果(正誤)を見せてよい段階か
   const [rescued, setRescued] = useState(false);
   const [cleared, setCleared] = useState(false); // 財宝部屋に到着し CLEARED を出したか
   const [paused, setPaused] = useState(false);
@@ -219,11 +222,12 @@ function App() {
       if (phase !== 'question' || !q || paused) return;
       setPicked(choice);
       setTimedOut(choice === null);
+      setRevealed(false);
+      omenRef.current = 0.5 + Math.random() * 0.5;
       if (choice !== null) {
         setPhase('suspense'); // 溜めてから結果発表
         return;
       }
-      playSfx(false);
       setPhase('fall');
     },
     [phase, q, paused],
@@ -232,11 +236,12 @@ function App() {
   // 溜め明けに結果を発表(フェイントは4問目の正解時のみ)
   usePausableTimeout(phase === 'suspense' && !!q, `s-${run}-${index}`, SUSPENSE_MS, paused, () => {
     const ok = picked === q.answer;
-    // 正解でも一定確率で「落ちて助かる」演出(WebGL が使えるときのみ)。4問目は必ずフェイントか救済
+    // 結果は溜めの時点で決まっているが、表示・音は演出の最後まで出さない(全問が崖の予兆→落下に入る)。
+    // 不正解=溶岩に突入 / 正解=下から線路がせり上がって助かる(25%) か 橋が組み上がって渡る
     const rescue = ok && use3d && RESCUE_QUERY !== '0' && (RESCUE_QUERY === '1' || Math.random() < (lastRescue.current ? RESCUE_P_AFTER : RESCUE_P));
     if (ok) lastRescue.current = rescue;
-    if (!rescue) playSfx(ok); // 救済は結果発表では鳴らさず、助かった瞬間に鳴らす
-    setPhase(!ok ? 'fall' : rescue ? 'rescue' : index === FEINT_INDEX ? 'feint' : 'forward');
+    omenRef.current = 0.5 + Math.random() * 0.5;
+    setPhase(!ok ? 'fall' : rescue ? 'rescue' : 'feint');
   });
 
   // 制限時間(一時停止中は経過を保持)
@@ -264,7 +269,7 @@ function App() {
   }, [phase, index, run, paused, answer]);
 
   // 演出フェーズの遷移
-  usePausableTimeout(phase === 'forward' || phase === 'feint', `${phase}-${run}-${index}`, phase === 'feint' ? PHASE_MS.feint : PHASE_MS.forward, paused, () => {
+  usePausableTimeout(phase === 'forward' || (phase === 'feint' && !use3d), `${phase}-${run}-${index}`, phase === 'feint' ? PHASE_MS.feint : PHASE_MS.forward, paused, () => {
     if (phase === 'feint') {
       setPhase('forward'); // フェイント後に前進
       return;
@@ -280,9 +285,15 @@ function App() {
   const fallKey = `fall-${run}-${index}`;
   const onCue = useCallback((cue: 'fall' | 'impact' | 'arrive' | 'rescued' | 'rescueEnd') => {
     onCave3dCue(cue);
-    if (cue === 'rescued') setRescued(true);
-    if (cue === 'rescueEnd') setPhase((p) => (p === 'rescue' ? 'forward' : p)); // 助かったら走り続けて次へ
-    if (cue === 'impact') setImpacted(true);
+    if (cue === 'rescued') {
+      setRescued(true);
+      setRevealed(true);
+    }
+    if (cue === 'rescueEnd') setPhase((p) => (p === 'rescue' || p === 'feint' ? 'forward' : p)); // 助かったら走り続けて次へ
+    if (cue === 'impact') {
+      setImpacted(true);
+      setRevealed(true);
+    }
     if (cue === 'arrive') setCleared(true);
   }, []);
   // 3D: 溶岩突入の合図の少し後に GAME OVER。合図が来ない場合の保険は長めのタイマー
@@ -292,7 +303,8 @@ function App() {
   usePausableTimeout(phase === 'fall' && !use3d, `${fallKey}-c1`, 1800, paused, () => onCave3dCue('fall'));
   usePausableTimeout(phase === 'fall' && !use3d, `${fallKey}-c2`, 3000, paused, () => onCave3dCue('impact'));
   usePausableTimeout(phase === 'fall' && !use3d, fallKey, 3700, paused, () => setPhase('gameover'));
-  usePausableTimeout(phase === 'rescue', `rescue-${run}-${index}`, 10000, paused, () => setPhase('forward')); // 保険
+  usePausableTimeout(phase === 'rescue' || (phase === 'feint' && use3d), `rescue-${run}-${index}-${phase}`, 10000, paused, () => setPhase('forward')); // 保険
+  usePausableTimeout(phase === 'feint' && !use3d, `feint-r-${run}-${index}`, 1600, paused, () => onCue('rescued')); // CSS 背景では時間で結果確定
   usePausableTimeout(phase === 'clear' && !use3d, `clear-${run}`, 1500, paused, () => onCue('arrive')); // CSS 背景では時間で CLEARED
 
   const introT = usePhaseClock(phase === 'intro', `i-${run}-${index}`, paused);
@@ -348,9 +360,10 @@ function App() {
   }, [phase, answer, start, canPause, paused, pause, resume, cleared]);
 
   const playing = phase !== 'title' && !!q;
-  const judged = phase === 'forward' || phase === 'feint' || phase === 'rescue' || phase === 'fall';
+  const judged = phase === 'forward' || phase === 'feint' || phase === 'rescue' || phase === 'fall' || phase === 'gameover';
   const cardState = (i: number): 'idle' | 'picked' | 'correct' | 'wrong' | 'dim' => {
-    if (phase === 'suspense') return picked === i ? 'picked' : 'dim';
+    // 演出の最後(revealed)まで正誤が分かる見た目は出さない
+    if (phase === 'suspense' || ((phase === 'feint' || phase === 'rescue' || phase === 'fall') && !revealed)) return picked === i ? 'picked' : 'dim';
     if (!judged || !q) return 'idle';
     if (i === q.answer) return phase === 'fall' ? 'correct' : 'correct';
     return picked === i ? 'wrong' : 'dim';
@@ -359,6 +372,7 @@ function App() {
     mode: phase === 'forward' ? 'fast' : phase === 'intro' || phase === 'question' || phase === 'suspense' ? 'run' : 'stop',
     suspense: phase === 'suspense',
     paused,
+    omen: omenRef.current,
     event: phase === 'fall' || phase === 'gameover' ? 'fall' : phase === 'feint' ? 'feint' : phase === 'rescue' ? 'rescue' : phase === 'clear' ? 'clear' : 'none',
   };
   // 看板・カード・問題番号の姿勢(intro: 登場 / forward: 退場 / それ以外: 静止)
@@ -388,7 +402,7 @@ function App() {
   const abyss = !use3d && (phase === 'fall' || phase === 'feint');
 
   return (
-    <div className={`stage ${paused ? 'paused' : ''} ${phase === 'forward' ? 'fast' : phase === 'intro' || phase === 'question' || phase === 'suspense' ? 'run' : ''} ${phase === 'feint' || phase === 'rescue' || phase === 'suspense' ? 'tense' : ''} ${phase === 'fall' ? 'falling' : ''}`}>
+    <div className={`stage ${paused ? 'paused' : ''} ${phase === 'forward' ? 'fast' : phase === 'intro' || phase === 'question' || phase === 'suspense' ? 'run' : ''} ${phase === 'feint' || phase === 'rescue' || phase === 'fall' || phase === 'suspense' ? 'tense' : ''}`}>
       {use3d ? (
         <Cave3D control={caveControl} onFail={fail3d} onCue={onCue} />
       ) : (
@@ -452,19 +466,19 @@ function App() {
           </div>
         )}
         <AnimatePresence>
-          {phase === 'suspense' && (
+          {(phase === 'suspense' || ((phase === 'feint' || phase === 'rescue' || phase === 'fall') && !revealed)) && (
             <motion.div className="callout suspense" key="sus" initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}>
               どっちだ…！？
             </motion.div>
           )}
-          {phase === 'feint' && (
-            <motion.div className="callout" initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}>
-              あぶない…！
+          {revealed && phase === 'rescue' && (
+            <motion.div key="saved" className="callout ok" initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}>
+              助かった！
             </motion.div>
           )}
-          {phase === 'rescue' && (
-            <motion.div key={rescued ? 'saved' : 'danger'} className={`callout ${rescued ? 'ok' : ''}`} initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}>
-              {rescued ? '助かった！' : 'あぶない…！'}
+          {revealed && phase === 'feint' && (
+            <motion.div key="bridge" className="callout ok" initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}>
+              正解！
             </motion.div>
           )}
           {phase === 'forward' && correct && (
@@ -472,7 +486,7 @@ function App() {
               正解！
             </motion.div>
           )}
-          {phase === 'fall' && (
+          {phase === 'fall' && revealed && (
             <motion.div className="callout ng" initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}>
               {timedOut ? '時間切れ！' : '不正解！'}
             </motion.div>

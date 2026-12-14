@@ -3,7 +3,7 @@ import type * as THREE_NS from 'three';
 
 export type RunMode = 'stop' | 'run' | 'fast';
 export type CaveEvent = 'none' | 'fall' | 'feint' | 'clear' | 'rescue';
-export type CaveControl = { mode: RunMode; suspense: boolean; paused: boolean; event: CaveEvent };
+export type CaveControl = { mode: RunMode; suspense: boolean; paused: boolean; event: CaveEvent; omen?: number };
 
 // 速度(ワールド単位/秒)と枕木間隔。間隔が一定なので速くても規則的に流れる
 const SPEED = { stop: 0, run: 7, fast: 17 } as const;
@@ -518,6 +518,7 @@ void main(){
       let stageT = 0;
       let edgeW = 0;
       let distStart = 0;
+      let omenS = OMEN_S;
       const stageT0 = (dr: number) => Math.sqrt((2 * dr) / GRAVITY); // 落下量から経過時間を逆算
       let wasRescue = false;
       let drop = 0;
@@ -547,6 +548,7 @@ void main(){
         roomState.rain = false;
         rp.forEach((c) => (c.y = -99));
         distStart = dist;
+        omenS = control.current.omen ?? OMEN_S; // 予兆の長さは毎回ばらつかせる
         rescueGroup.visible = false;
         rescued = false;
         dropV = 0;
@@ -628,17 +630,17 @@ void main(){
           }
         } else if (ev !== 'none') {
           evT += dt;
-          const k = Math.min(1, evT / OMEN_S);
+          const k = Math.min(1, evT / omenS);
           omenK = smooth(k);
           const fallish = ev === 'fall' || ev === 'rescue';
           const eEnd = fallish ? -9 : -6;
-          if (evT < OMEN_S) edgeW = -38 + (eEnd + 38) * (1 - (1 - k) * (1 - k)) - dist; // 崩落が手前へ迫る
+          if (evT < omenS) edgeW = -38 + (eEnd + 38) * (1 - (1 - k) * (1 - k)) - dist; // 崩落が手前へ迫る
           const e1 = edgeW + dist;
           const e2 = fallish ? -OFF * 2 : e1 - FEINT_GAP;
           if (fallish) {
             setGap(e1, e2, true);
             if (stage === 0) {
-              override = evT < OMEN_S ? 7 : 8.5;
+              override = evT < omenS ? 7 : 8.5;
               glow = 0.12 + 0.2 * omenK;
               if (e1 >= CAM_Z - 0.25 || evT > 3.2) {
                 stage = 1;
@@ -708,22 +710,34 @@ void main(){
               flashV = stageT < 0.28 ? stageT / 0.28 : Math.max(0.45, 1 - (stageT - 0.28) * 0.8);
             }
           } else {
-            // フェイント: 同じ崖。レールと枕木は残り、橋として渡り切る
-            setGap(e1, e2, false);
+            // 橋: 落下と同じ予兆(レールが途切れる)から始まり、崖の手前で橋が組み上がって渡り切る
+            setGap(e1, e2, stage < 2);
             if (stage === 0) {
-              override = evT < OMEN_S ? 7 : 6;
-              glow = 0.15 + 0.25 * omenK;
-              if (e1 >= CAM_Z) stage = 1;
+              override = evT < omenS ? 7 : 8.5;
+              glow = 0.12 + 0.2 * omenK;
+              if (e1 >= CAM_Z - 3.2 || evT > 3.2) {
+                stage = 1;
+                stageT = 0;
+                rescueGroup.visible = true;
+                rescueGroup.position.y = 0;
+                cueRef.current('rescued'); // 橋が現れた = 正解の確定
+              }
             } else if (stage === 1) {
               stageT += dt;
-              override = 4.5;
-              glow = 0.8;
-              pitchX = 0.3 * smooth(stageT / 0.5);
-              fovX = 6 * smooth(stageT / 0.5);
+              qPlane.constant = -(CAM_Z - (2 + stageT * 45));
+              override = 6;
+              glow = Math.min(0.8, 0.32 + stageT);
+              pitchX = 0.3 * smooth(stageT / 0.6);
+              fovX = 6 * smooth(stageT / 0.6);
               evShake = 0.25;
               drop = 0.08 * Math.abs(Math.sin(stageT * 4));
-              if (e2 >= CAM_Z) stage = 2;
+              if (e2 >= CAM_Z) {
+                stage = 2;
+                stageT = 0;
+                rescueGroup.visible = false; // 以降は本物のレールに切り替え(見た目は同じ)
+              }
             } else {
+              stageT += dt;
               override = 6;
               setGap(-OFF, -OFF * 2, false);
               const r = Math.min(1, dt * 4);
@@ -732,6 +746,10 @@ void main(){
               evShake -= evShake * r;
               drop -= drop * r;
               glow -= glow * Math.min(1, dt * 3);
+              if (stage === 2 && stageT > 0.3) {
+                stage = 3;
+                cueRef.current('rescueEnd');
+              }
             }
           }
           const fog = scene.fog as THREE_NS.Fog; // 先が暗くなる
