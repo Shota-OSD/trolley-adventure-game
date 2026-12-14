@@ -2,6 +2,7 @@ import { StrictMode, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { motion, AnimatePresence, useAnimate } from 'motion/react';
 import allQuestions from './data/questions.json';
+import { Cave3D, hasWebGL, type CaveControl } from './Cave3D';
 import './style.css';
 
 type Choice = { label: string; emoji?: string; image?: string };
@@ -158,6 +159,9 @@ function App() {
   const [timedOut, setTimedOut] = useState(false);
   const [remaining, setRemaining] = useState(TIME_LIMIT);
 
+  const [use3d, setUse3d] = useState(hasWebGL);
+  const fail3d = useCallback(() => setUse3d(false), []);
+  const caveControl = useRef<CaveControl>({ mode: 'stop', suspense: false, paused: false });
   const [muted, setMuted] = useState(false);
   const [paused, setPaused] = useState(false);
   const [run, setRun] = useState(0); // リトライ/タイトル復帰ごとに増やすタイマー識別子
@@ -289,20 +293,29 @@ function App() {
     if (i === q.answer) return phase === 'fall' ? 'correct' : 'correct';
     return picked === i ? 'wrong' : 'dim';
   };
+  caveControl.current = {
+    mode: phase === 'forward' ? 'fast' : phase === 'question' || phase === 'suspense' ? 'run' : 'stop',
+    suspense: phase === 'suspense',
+    paused,
+  };
   const urgent = remaining < 3000;
   const abyss = phase === 'fall' || phase === 'feint';
 
   return (
     <div className={`stage ${paused ? 'paused' : ''} ${phase === 'forward' ? 'fast' : phase === 'question' || phase === 'suspense' ? 'run' : ''} ${phase === 'feint' || phase === 'suspense' ? 'tense' : ''} ${phase === 'fall' ? 'falling' : ''}`}>
-      <div className="cave" aria-hidden>
-        <div className="tunnel" />
-        <div className="wall wall-left" />
-        <div className="wall wall-right" />
-        <div className="rails" />
-        <div className={`abyss ${abyss ? 'show' : ''}`} />
-        <div className="torch torch-l"><i>🔥</i></div>
-        <div className="torch torch-r"><i>🔥</i></div>
-      </div>
+      {use3d ? (
+        <Cave3D control={caveControl} onFail={fail3d} />
+      ) : (
+        <div className="cave" aria-hidden>
+          <div className="tunnel" />
+          <div className="wall wall-left" />
+          <div className="wall wall-right" />
+          <div className="rails" />
+          <div className="torch torch-l"><i>🔥</i></div>
+          <div className="torch torch-r"><i>🔥</i></div>
+        </div>
+      )}
+      <div className={`abyss ${abyss ? 'show' : ''}`} aria-hidden />
 
       <button type="button" className="mute" onClick={() => setMuted((m) => !m)} aria-label={muted ? 'BGMをオンにする' : 'BGMをミュートする'} aria-pressed={muted}>
         {muted ? '🔇' : '🔊'}
