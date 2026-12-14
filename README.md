@@ -14,6 +14,7 @@
 - 効果音:
   - `public/correct.mp3` / `public/incorrect.mp3` … five-bomber-game の `public/audio/` から流用(元の配布元は未確認)
   - `public/falling-whistle.mp3` … `Motion-Falling_Whistle01-mp3.zip` 内の `Motion-Falling_Whistle01-5(Fast-Short).mp3`(配布元の記載が手元に無いため要確認。ファイル名の形式から効果音ラボ素材の可能性)
+  - `public/game-over.m4a` … five-bomber-game の `public/audio/game-over.m4a`(47秒)の最後の8秒を切り出して流用(GAME OVER 表示時に音量0.5で再生)
   - `public/splash.mp3` … `水バッシャ.mp3`(配布元の記載が手元に無いため要確認)
 
 ## 演出メモ

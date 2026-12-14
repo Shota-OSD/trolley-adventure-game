@@ -35,7 +35,9 @@ const sfxCorrect = mkSfx('correct.mp3');
 const sfxIncorrect = mkSfx('incorrect.mp3');
 const sfxFall = mkSfx('falling-whistle.mp3'); // 崖を越えて落下開始
 const sfxSplash = mkSfx('splash.mp3'); // 溶岩へ突入
-const allSfx = [sfxCorrect, sfxIncorrect, sfxFall, sfxSplash];
+const sfxGameOver = mkSfx('game-over.m4a'); // ファイブボンバーのゲームオーバー音の最後の8秒
+sfxGameOver.volume = 0.5;
+const allSfx = [sfxCorrect, sfxIncorrect, sfxFall, sfxSplash, sfxGameOver];
 // カウントダウンのビープ(WebAudio。ファイブボンバーから移植)。残り10〜6秒は 784Hz、5秒以下は 1175Hz + 少し大きく
 // 音量(gain)。BGM(0.4)に埋もれないよう大きめ。sine のままピークが 1.0 を超えない範囲
 const BEEP_GAIN_NORMAL = 0.55; // 残り10〜6秒
@@ -72,13 +74,14 @@ const beep = (seconds: number) => {
 
 const unlockSfx = () =>
   allSfx.forEach((a) => {
+    const vol = a.volume;
     a.volume = 0;
     void a.play().then(() => {
       a.pause();
       a.currentTime = 0;
-      a.volume = 1;
+      a.volume = vol;
     }).catch(() => {
-      a.volume = 1;
+      a.volume = vol;
     });
   });
 const playAudio = (a: HTMLAudioElement) => {
@@ -342,12 +345,12 @@ function App() {
   }, []);
   // 3D: 溶岩突入の合図の少し後に GAME OVER。合図が来ない場合の保険は長めのタイマー
   usePausableTimeout(phase === 'fall' && use3d && impacted, `${fallKey}-imp`, 600, paused, () => setPhase('gameover'));
-  usePausableTimeout(phase === 'fall' && use3d, `${fallKey}-max`, 8000, paused, () => setPhase('gameover'));
+  usePausableTimeout(phase === 'fall' && use3d, `${fallKey}-max`, 25000, paused, () => setPhase('gameover'));
   // CSS 背景(WebGL非対応)の場合は時間で擬似的に落下音→着水音→GAME OVER
   usePausableTimeout(phase === 'fall' && !use3d, `${fallKey}-c1`, 1800, paused, () => onCave3dCue('fall'));
   usePausableTimeout(phase === 'fall' && !use3d, `${fallKey}-c2`, 3000, paused, () => onCave3dCue('impact'));
   usePausableTimeout(phase === 'fall' && !use3d, fallKey, 3700, paused, () => setPhase('gameover'));
-  usePausableTimeout(phase === 'rescue' || (phase === 'feint' && use3d), `rescue-${run}-${index}-${phase}`, 10000, paused, () => setPhase('forward')); // 保険
+  usePausableTimeout(phase === 'rescue' || (phase === 'feint' && use3d), `rescue-${run}-${index}-${phase}`, 25000, paused, () => setPhase('forward')); // 保険
   usePausableTimeout(phase === 'feint' && !use3d, `feint-r-${run}-${index}`, 1600, paused, () => onCue('rescued')); // CSS 背景では時間で結果確定
   usePausableTimeout(phase === 'clear' && !use3d, `clear-${run}`, 1500, paused, () => onCue('arrive')); // CSS 背景では時間で CLEARED
 
@@ -381,6 +384,11 @@ function App() {
     setRescued(false);
     setPhase('title');
   }, []);
+
+  // GAME OVER の表示と同時にゲームオーバー音(着水音のあと)
+  useEffect(() => {
+    if (phase === 'gameover') playAudio(sfxGameOver);
+  }, [phase]);
 
   // キーボード
   useEffect(() => {
