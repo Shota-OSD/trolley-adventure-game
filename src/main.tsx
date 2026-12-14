@@ -61,8 +61,9 @@ const resumeSfx = () => {
   resumeSfxList.forEach((a) => void a.play().catch(() => {}));
   resumeSfxList = [];
 };
-const onCave3dCue = (cue: 'fall' | 'impact') => {
-  if (cue === 'fall') playAudio(sfxFall);
+const onCave3dCue = (cue: 'fall' | 'impact' | 'arrive') => {
+  if (cue === 'arrive') playSfx(true); // CLEARED 表示の合図(正解音を流用)
+  else if (cue === 'fall') playAudio(sfxFall);
   else {
     sfxFall.pause();
     playAudio(sfxSplash);
@@ -125,6 +126,8 @@ const usePhaseClock = (active: boolean, key: string, paused: boolean) => {
   return active && st.current.key === key ? t : 0;
 };
 
+const SPARKLES = Array.from({ length: 16 }, (_, i) => ({ x: 6 + ((i * 37) % 88), y: 6 + ((i * 53) % 80), d: (i % 7) * 0.23, s: 16 + ((i * 11) % 22) }));
+
 const shuffle = <T,>(arr: T[]): T[] => {
   const a = [...arr];
   for (let i = a.length - 1; i > 0; i--) {
@@ -172,6 +175,7 @@ function App() {
   const caveControl = useRef<CaveControl>({ mode: 'stop', suspense: false, paused: false, event: 'none' });
   const [muted, setMuted] = useState(false);
   const [impacted, setImpacted] = useState(false); // 溶岩に突入したか
+  const [cleared, setCleared] = useState(false); // 財宝部屋に到着し CLEARED を出したか
   const [paused, setPaused] = useState(false);
   const [run, setRun] = useState(0); // リトライ/タイトル復帰ごとに増やすタイマー識別子
   useEffect(() => {
@@ -186,6 +190,7 @@ function App() {
     startBgm();
     stopAllSfx();
     setImpacted(false);
+    setCleared(false);
     setRun((r) => r + 1);
     setPaused(false);
     unlockSfx(); // クリック/タップ/キー操作の中で再生(自動再生制限対策)
@@ -258,9 +263,10 @@ function App() {
     }
   });
   const fallKey = `fall-${run}-${index}`;
-  const onCue = useCallback((cue: 'fall' | 'impact') => {
+  const onCue = useCallback((cue: 'fall' | 'impact' | 'arrive') => {
     onCave3dCue(cue);
     if (cue === 'impact') setImpacted(true);
+    if (cue === 'arrive') setCleared(true);
   }, []);
   // 3D: 溶岩突入の合図の少し後に GAME OVER。合図が来ない場合の保険は長めのタイマー
   usePausableTimeout(phase === 'fall' && use3d && impacted, `${fallKey}-imp`, 600, paused, () => setPhase('gameover'));
@@ -269,6 +275,7 @@ function App() {
   usePausableTimeout(phase === 'fall' && !use3d, `${fallKey}-c1`, 1800, paused, () => onCave3dCue('fall'));
   usePausableTimeout(phase === 'fall' && !use3d, `${fallKey}-c2`, 3000, paused, () => onCave3dCue('impact'));
   usePausableTimeout(phase === 'fall' && !use3d, fallKey, 3700, paused, () => setPhase('gameover'));
+  usePausableTimeout(phase === 'clear' && !use3d, `clear-${run}`, 1500, paused, () => onCue('arrive')); // CSS 背景では時間で CLEARED
 
   const introT = usePhaseClock(phase === 'intro', `i-${run}-${index}`, paused);
   const fwdT = usePhaseClock(phase === 'forward', `f-${run}-${index}`, paused);
@@ -278,7 +285,7 @@ function App() {
     if (phase === 'intro' && introT >= introTotal) setPhase('question'); // 提示が終わってからタイマー開始
   }, [phase, introT, introTotal]);
 
-  const canPause = phase === 'intro' || phase === 'question' || phase === 'suspense' || phase === 'forward' || phase === 'feint' || phase === 'fall';
+  const canPause = (phase === 'clear' && !cleared) || phase === 'intro' || phase === 'question' || phase === 'suspense' || phase === 'forward' || phase === 'feint' || phase === 'fall';
   const pause = useCallback(() => {
     setPaused(true);
     bgm.pause();
@@ -295,6 +302,7 @@ function App() {
     bgm.currentTime = 0;
     stopAllSfx();
     resumeSfxList = [];
+    setCleared(false);
     setPhase('title');
   }, []);
 
@@ -311,14 +319,14 @@ function App() {
       if (phase === 'question') {
         if (e.key === 'ArrowLeft') answer(0);
         else if (e.key === 'ArrowRight') answer(1);
-      } else if ((phase === 'title' || phase === 'gameover' || phase === 'clear') && (e.key === 'Enter' || e.key === ' ')) {
+      } else if ((phase === 'title' || phase === 'gameover' || (phase === 'clear' && cleared)) && (e.key === 'Enter' || e.key === ' ')) {
         e.preventDefault();
         start();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [phase, answer, start, canPause, paused, pause, resume]);
+  }, [phase, answer, start, canPause, paused, pause, resume, cleared]);
 
   const playing = phase !== 'title' && !!q;
   const judged = phase === 'forward' || phase === 'feint' || phase === 'fall';
@@ -332,12 +340,12 @@ function App() {
     mode: phase === 'forward' ? 'fast' : phase === 'intro' || phase === 'question' || phase === 'suspense' ? 'run' : 'stop',
     suspense: phase === 'suspense',
     paused,
-    event: phase === 'fall' || phase === 'gameover' ? 'fall' : phase === 'feint' ? 'feint' : 'none',
+    event: phase === 'fall' || phase === 'gameover' ? 'fall' : phase === 'feint' ? 'feint' : phase === 'clear' ? 'clear' : 'none',
   };
   // 看板・カード・問題番号の姿勢(intro: 登場 / forward: 退場 / それ以外: 静止)
   const exitU = phase === 'forward' && !reduceMotion ? Math.min(1, Math.max(0, (fwdT - FWD_GLOW_S) / 0.7)) : 0;
   const exitE = exitU * exitU * exitU;
-  let signY = -exitE * 420;
+  let signY = phase === 'clear' ? -420 : -exitE * 420;
   let signRot = 0;
   let typed = q ? q.question.length : 0;
   let badge = 1;
@@ -400,7 +408,10 @@ function App() {
         <div className="chain" />
       </header>
 
-      {playing && (
+      {phase === 'clear' && !cleared && (
+        <button type="button" className="pause pause-fixed" onClick={pause} aria-label="一時停止">⏸</button>
+      )}
+      {playing && phase !== 'clear' && (
         <div className="hud">
           <span className="hud-step" style={{ transform: `scale(${badge})`, opacity: Math.min(1, badge * 2) }}>第 {index + 1} 問 / 全{TOTAL}問</span>
           <div className={`timer ${urgent ? 'urgent' : ''}`} role="timer" aria-label="残り時間">
@@ -414,7 +425,7 @@ function App() {
       )}
 
       <main className="board">
-        {playing && (
+        {playing && phase !== 'clear' && (
           <div className="cards">
             {q.choices.map((c, i) => (
               <Card key={i} choice={c} side={i === 0 ? 'left' : 'right'} state={cardState(i)} disabled={phase !== 'question' || paused} onPick={() => answer(i)} slide={slideOf(i === 0 ? -1 : 1)} />
@@ -486,13 +497,33 @@ function App() {
             </motion.div>
           </motion.div>
         )}
-        {phase === 'clear' && (
-          <motion.div className="overlay clear" key="clear" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-            <div className="panel">
-              <h2 className="win">🎉 ゴール！ 全問正解！ 🎉</h2>
-              <p>見事、5問すべてに正解してトロッコは出口へ到着しました。</p>
-              <button className="btn" onClick={start} autoFocus>もう一度あそぶ</button>
-            </div>
+        {phase === 'clear' && cleared && (
+          <motion.div className="overlay clear" key="clear" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15 }}>
+            <div className="rays" aria-hidden />
+            <div className="speedlines" aria-hidden />
+            <motion.div className="flash-white" aria-hidden initial={{ opacity: 0.95 }} animate={{ opacity: 0 }} transition={{ duration: 0.6 }} />
+            {SPARKLES.map((sp, i) => (
+              <i key={i} className="twinkle" style={{ left: `${sp.x}%`, top: `${sp.y}%`, animationDelay: `${sp.d}s`, fontSize: `${sp.s}px` }} aria-hidden>✦</i>
+            ))}
+            <motion.div
+              className="cleared"
+              role="heading"
+              aria-label="CLEARED"
+              initial={{ scale: 0.1, opacity: 0, rotate: -6 }}
+              animate={{ scale: [0.1, 1.28, 0.94, 1.04, 1], opacity: 1, rotate: [-6, 2, -1, 0, 0] }}
+              transition={{ duration: reduceMotion ? 0.01 : 0.9, times: [0, 0.4, 0.62, 0.82, 1], ease: 'easeOut' }}
+            >
+              <span className="cl-back" aria-hidden>CLEARED</span>
+              <span className="cl-front" aria-hidden>CLEARED</span>
+              <span className="cl-shine" aria-hidden>CLEARED</span>
+            </motion.div>
+            <motion.div className="clear-menu" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: reduceMotion ? 0 : 0.9, duration: 0.4 }}>
+              <p>全{TOTAL}問正解！ 財宝を手に入れた！</p>
+              <div className="go-btns">
+                <button className="btn" onClick={start} autoFocus>もう一度あそぶ</button>
+                <button className="btn sub" onClick={toTitle}>タイトルへ</button>
+              </div>
+            </motion.div>
           </motion.div>
         )}
       </AnimatePresence>

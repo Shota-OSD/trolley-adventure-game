@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import type * as THREE_NS from 'three';
 
 export type RunMode = 'stop' | 'run' | 'fast';
-export type CaveEvent = 'none' | 'fall' | 'feint';
+export type CaveEvent = 'none' | 'fall' | 'feint' | 'clear';
 export type CaveControl = { mode: RunMode; suspense: boolean; paused: boolean; event: CaveEvent };
 
 // 速度(ワールド単位/秒)と枕木間隔。間隔が一定なので速くても規則的に流れる
@@ -21,6 +21,8 @@ const OMEN_S = 0.7; // 不正解/フェイントの予兆(崩落)の長さ
 const GRAVITY = 12;
 const FEINT_GAP = 9; // フェイント時に床が無くなる長さ(橋渡し)
 const OFF = 1e5;
+const ROOM_Z = -9; // 財宝の山の中心(到着時の画面座標)
+const ROOM_START = -46;
 const smooth = (k: number) => (k <= 0 ? 0 : k >= 1 ? 1 : k * k * (3 - 2 * k));
 
 export const hasWebGL = () => {
@@ -33,7 +35,7 @@ export const hasWebGL = () => {
 };
 
 /** 3D の洞窟トンネル。three.js は動的 import(読み込み前/失敗時は onFail で CSS 背景へ) */
-export function Cave3D({ control, onFail, onCue }: { control: React.MutableRefObject<CaveControl>; onFail: () => void; onCue: (cue: 'fall' | 'impact') => void }) {
+export function Cave3D({ control, onFail, onCue }: { control: React.MutableRefObject<CaveControl>; onFail: () => void; onCue: (cue: 'fall' | 'impact' | 'arrive') => void }) {
   const cueRef = useRef(onCue);
   cueRef.current = onCue;
   const host = useRef<HTMLDivElement>(null);
@@ -341,6 +343,124 @@ void main(){
       scene.add(sparks);
       disposables.push(sparkGeo, sparkMat);
 
+      // ---------- 財宝部屋(クリア演出): 金貨・金塊の山と宝箱 ----------
+      const room = new T.Group();
+      room.visible = false;
+      room.scale.setScalar(1.35);
+      scene.add(room);
+      const small = window.innerWidth < 700;
+      const COINS = small ? 200 : 380;
+      const RAIN = small ? 28 : 48;
+      const goldMat = new T.MeshPhongMaterial({ color: 0xffc830, emissive: 0x8a5600, specular: 0xfff2a8, shininess: 90 });
+      const coinGeo = new T.CylinderGeometry(0.17, 0.17, 0.04, 12);
+      const coins = new T.InstancedMesh(coinGeo, goldMat, COINS);
+      const barGeo = new T.BoxGeometry(0.55, 0.2, 0.28);
+      const barMat = new T.MeshPhongMaterial({ color: 0xffdc68, emissive: 0x8a5a00, specular: 0xffffff, shininess: 130 });
+      const BARS = small ? 24 : 44;
+      const bars = new T.InstancedMesh(barGeo, barMat, BARS);
+      const moundGeo = new T.SphereGeometry(1, 18, 10);
+      const moundMat = new T.MeshPhongMaterial({ color: 0xb87a10, emissive: 0x6a4000, specular: 0xffe080, shininess: 40 });
+      const mound = new T.Mesh(moundGeo, moundMat);
+      mound.scale.set(3.5, 2.2, 3.4);
+      mound.position.set(0, FLOOR_Y - 0.1, 0);
+      const rr = rnd(21);
+      const dummy = new T.Object3D();
+      const heapY = (x: number, z: number) => Math.max(0, 2.35 * (1 - (Math.hypot(x / 3.4, z / 3.3) ** 2)));
+      for (let i = 0; i < COINS; i++) {
+        const a = rr() * Math.PI * 2;
+        const rad = Math.sqrt(rr()) * 0.98;
+        const x = Math.cos(a) * rad * 3.4;
+        const z = Math.sin(a) * rad * 3.3;
+        dummy.position.set(x, FLOOR_Y + heapY(x, z) + 0.08 + rr() * 0.12, z);
+        dummy.rotation.set(0.4 + rr() * 1.0, rr() * 6.28, (rr() - 0.5) * 1.4);
+        dummy.scale.setScalar(0.8 + rr() * 0.6);
+        dummy.updateMatrix();
+        coins.setMatrixAt(i, dummy.matrix);
+      }
+      for (let i = 0; i < BARS; i++) {
+        const a = rr() * Math.PI * 2;
+        const rad = Math.sqrt(rr()) * 0.9;
+        const x = Math.cos(a) * rad * 3.3;
+        const z = Math.sin(a) * rad * 3.2;
+        dummy.position.set(x, FLOOR_Y + heapY(x, z) + 0.12, z);
+        dummy.rotation.set((rr() - 0.5) * 0.5, rr() * 6.28, (rr() - 0.5) * 0.5);
+        dummy.scale.setScalar(0.9 + rr() * 0.5);
+        dummy.updateMatrix();
+        bars.setMatrixAt(i, dummy.matrix);
+      }
+      coins.frustumCulled = bars.frustumCulled = false;
+      // 宝箱(赤い蓋が開いて光が差す)
+      const chest = new T.Group();
+      chest.position.set(0, FLOOR_Y + 1.55, 1.7);
+      const chestBodyMat = new T.MeshPhongMaterial({ color: 0x6a3a14, emissive: 0x2a1204, shininess: 20 });
+      const body = new T.Mesh(new T.BoxGeometry(1.7, 0.75, 1.05), chestBodyMat);
+      const band = new T.Mesh(new T.BoxGeometry(1.74, 0.16, 1.09), goldMat);
+      band.position.y = 0.1;
+      const inner = new T.Mesh(new T.PlaneGeometry(1.5, 0.85), new T.MeshBasicMaterial({ color: 0xfff0b0, fog: false }));
+      inner.rotation.x = -Math.PI / 2;
+      inner.position.y = 0.38;
+      const lidPivot = new T.Group();
+      lidPivot.position.set(0, 0.375, -0.52);
+      const lidMat = new T.MeshPhongMaterial({ color: 0xd02a1e, emissive: 0x4a0804, specular: 0xffb0a0, shininess: 60 });
+      const lid = new T.Mesh(new T.BoxGeometry(1.7, 0.16, 1.1), lidMat);
+      lid.position.set(0, 0.08, 0.55);
+      const lidBand = new T.Mesh(new T.BoxGeometry(1.74, 0.05, 0.18), goldMat);
+      lidBand.position.set(0, 0.17, 0.55);
+      lidPivot.add(lid, lidBand);
+      chest.add(body, band, inner, lidPivot);
+      const beamMat = new T.MeshBasicMaterial({ color: 0xffe9a0, transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide, fog: false });
+      const beam = new T.Mesh(new T.ConeGeometry(1.5, 6, 20, 1, true), beamMat);
+      beam.rotation.x = Math.PI;
+      beam.position.set(0, 3.4, 0);
+      chest.add(beam);
+      // 背景の壁と後光
+      const backTex = brickTex.clone();
+      backTex.repeat.set(3, 3);
+      backTex.needsUpdate = true;
+      const backMat = new T.MeshLambertMaterial({ map: backTex });
+      const back = new T.Mesh(new T.PlaneGeometry(10, 9), backMat);
+      back.position.set(0, 1.2, -4.2);
+      const haloMat = new T.SpriteMaterial({ map: glowTex, color: 0xffd060, blending: T.AdditiveBlending, depthWrite: false, fog: false, transparent: true, opacity: 0 });
+      const halo = new T.Sprite(haloMat);
+      halo.scale.set(11, 8, 1);
+      halo.position.set(0, FLOOR_Y + 3, -2.5);
+      // キラキラ(2組を交互に明滅)
+      const mkSparkle = (seed: number) => {
+        const n = small ? 22 : 40;
+        const r2 = rnd(seed);
+        const pos = new Float32Array(n * 3);
+        for (let i = 0; i < n; i++) {
+          pos[i * 3] = (r2() - 0.5) * 7;
+          pos[i * 3 + 1] = FLOOR_Y + 0.4 + r2() * 4.6;
+          pos[i * 3 + 2] = (r2() - 0.5) * 6;
+        }
+        const g = new T.BufferGeometry();
+        g.setAttribute('position', new T.BufferAttribute(pos, 3));
+        const m = new T.PointsMaterial({ map: glowTex, size: 0.42, color: 0xfff2b0, blending: T.AdditiveBlending, depthWrite: false, transparent: true, fog: false });
+        disposables.push(g, m);
+        const pts = new T.Points(g, m);
+        pts.frustumCulled = false;
+        return { pts, m };
+      };
+      const spA = mkSparkle(31);
+      const spB = mkSparkle(77);
+      // 舞い上がる金貨
+      const rain = new T.InstancedMesh(coinGeo, goldMat, RAIN);
+      rain.frustumCulled = false;
+      const rp = Array.from({ length: RAIN }, (_, i) => ({ x: 0, y: -99, z: 0, vx: 0, vy: 0, vz: 0, spin: 0, delay: (i / RAIN) * 1.8 }));
+      room.add(mound, coins, bars, chest, back, halo, spA.pts, spB.pts, rain);
+      disposables.push(coinGeo, goldMat, barGeo, barMat, moundGeo, moundMat, chestBodyMat, lidMat, beamMat, backTex, backMat, haloMat);
+      const launch = (c: (typeof rp)[number]) => {
+        c.x = (Math.random() - 0.5) * 1.2;
+        c.y = FLOOR_Y + 2.0;
+        c.z = 1.7 + (Math.random() - 0.5) * 0.8;
+        c.vx = (Math.random() - 0.5) * 2.6;
+        c.vy = 5 + Math.random() * 4.5;
+        c.vz = (Math.random() - 0.2) * 1.8;
+        c.spin = 4 + Math.random() * 8;
+      };
+      const roomState = { open: 0, rain: false };
+
       // ---------- resize / loop ----------
       let baseFov = 62;
       let fovX = 0;
@@ -371,6 +491,7 @@ void main(){
       let stage = 0;
       let stageT = 0;
       let edgeW = 0;
+      let distStart = 0;
       let drop = 0;
       let dropHold = 0;
       let pitchX = 0;
@@ -383,12 +504,21 @@ void main(){
         evT = stage = stageT = 0;
         drop = dropHold = pitchX = fovX = evShake = glow = flashV = omenK = 0;
         setGap(-OFF, -OFF * 2, false);
-        const on = ev !== 'none';
+        const on = ev === 'fall' || ev === 'feint';
         lava.visible = sparks.visible = on;
         pitWalls.forEach((w) => (w.m.visible = on));
         (scene.fog as THREE_NS.Fog).near = 5;
         (scene.fog as THREE_NS.Fog).far = 34;
         lavaLight.intensity = 0;
+        lavaLight.color.set(0xff5a10);
+        room.visible = ev === 'clear';
+        lidPivot.rotation.x = 0;
+        beamMat.opacity = 0;
+        haloMat.opacity = 0;
+        roomState.open = 0;
+        roomState.rain = false;
+        rp.forEach((c) => (c.y = -99));
+        distStart = dist;
         camera.fov = baseFov;
         camera.updateProjectionMatrix();
         if (glowEl.current) glowEl.current.style.opacity = '0';
@@ -409,7 +539,58 @@ void main(){
         }
 
         let override: number | null = null;
-        if (ev !== 'none') {
+        if (ev === 'clear') {
+          evT += dt;
+          const zRoom = ROOM_START + (dist - distStart);
+          if (stage === 0) {
+            const gapZ = ROOM_Z - zRoom; // 残り距離
+            override = Math.max(0, Math.min(15, gapZ * 1.8));
+            if ((gapZ < 0.4 && speed < 1) || evT > 6) {
+              stage = 1;
+              stageT = 0;
+              cueRef.current('arrive');
+            }
+          } else {
+            stageT += dt;
+            override = 0;
+            roomState.open = smooth(stageT / 0.9);
+            roomState.rain = stageT > 0.25;
+            pitchX = -0.07 * smooth(stageT / 1.2);
+            fovX = 5 * smooth(stageT / 1.0);
+          }
+          room.position.z = stage === 0 ? zRoom : ROOM_Z;
+          lidPivot.rotation.x = -1.95 * roomState.open;
+          beamMat.opacity = 0.32 * roomState.open;
+          haloMat.opacity = 0.9 * roomState.open + (0.1 * Math.sin(time * 5) * roomState.open);
+          lavaLight.color.set(0xffc040);
+          lavaLight.position.set(0, FLOOR_Y + 2.4, room.position.z + 2.4);
+          lavaLight.intensity = (60 + 60 * roomState.open) * (0.9 + 0.1 * Math.sin(time * 9));
+          const fogC = scene.fog as THREE_NS.Fog;
+          fogC.near = 8;
+          fogC.far = 70;
+          spA.m.opacity = 0.5 + 0.5 * Math.sin(time * 7);
+          spB.m.opacity = 0.5 + 0.5 * Math.cos(time * 7);
+          if (roomState.rain) {
+            for (let i = 0; i < RAIN; i++) {
+              const c = rp[i];
+              if (c.delay > 0) {
+                c.delay -= dt;
+                continue;
+              }
+              if (c.y < FLOOR_Y + 0.4 || c.y === -99) launch(c);
+              c.vy -= 9 * dt;
+              c.x += c.vx * dt;
+              c.y += c.vy * dt;
+              c.z += c.vz * dt;
+              dummy.position.set(c.x, c.y, c.z);
+              dummy.rotation.set(time * c.spin, time * c.spin * 0.7, 0);
+              dummy.scale.setScalar(1.3);
+              dummy.updateMatrix();
+              rain.setMatrixAt(i, dummy.matrix);
+            }
+            rain.instanceMatrix.needsUpdate = true;
+          }
+        } else if (ev !== 'none') {
           evT += dt;
           const k = Math.min(1, evT / OMEN_S);
           omenK = smooth(k);
