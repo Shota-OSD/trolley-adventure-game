@@ -24,11 +24,37 @@ const PHASE_MS = { forward: 1500, feint: 4300, fall: 4400 };
 // BGM は1つのインスタンスを使い回す(リトライしても二重再生しない)
 const bgm = new Audio(`${import.meta.env.BASE_URL}maou_bgm_fantasy12.mp3`);
 bgm.loop = true;
-bgm.volume = 0.4;
+const BGM_VOLUME = 0.4;
+const BGM_FADE_MS = 500; // GAME OVER / CLEARED でのフェードアウト
+bgm.volume = BGM_VOLUME;
+let bgmStopped = false; // 結果表示で止めたあと、再開(一時停止からの復帰)で勝手に鳴り直さないための印
+let bgmFade = 0;
 const startBgm = () => {
+  if (bgmStopped) return;
   if (bgm.paused) void bgm.play().catch(() => {});
 };
-
+const fadeOutBgm = () => {
+  if (bgmStopped) return;
+  bgmStopped = true;
+  const t0 = performance.now();
+  const from = bgm.volume;
+  cancelAnimationFrame(bgmFade);
+  const step = () => {
+    const k = Math.min(1, (performance.now() - t0) / BGM_FADE_MS);
+    bgm.volume = from * (1 - k);
+    if (k < 1) bgmFade = requestAnimationFrame(step);
+    else bgm.pause();
+  };
+  bgmFade = requestAnimationFrame(step);
+};
+const restartBgm = () => {
+  // リトライ/タイトルからの開始: 最初から再生し直す(二重再生にならない)
+  cancelAnimationFrame(bgmFade);
+  bgmStopped = false;
+  bgm.volume = BGM_VOLUME;
+  bgm.currentTime = 0;
+  startBgm();
+};
 // 効果音。iOS 対策で開始操作内に無音で一度再生して解錠する
 const mkSfx = (f: string) => new Audio(`${import.meta.env.BASE_URL}${f}`);
 const sfxCorrect = mkSfx('correct.mp3');
@@ -36,7 +62,10 @@ const sfxIncorrect = mkSfx('incorrect.mp3');
 const sfxFall = mkSfx('falling-whistle.mp3'); // 崖を越えて落下開始
 const sfxSplash = mkSfx('splash.mp3'); // 溶岩へ突入
 const sfxGameOver = mkSfx('game-over.m4a'); // ファイブボンバーのゲームオーバー音の最後の8秒
-sfxGameOver.volume = 0.5;
+// ゲームオーバー音: 要素音量は上限 1.0、さらに WebAudio の GainNode でブースト(DynamicsCompressor でクリップ防止)
+const GAMEOVER_VOLUME = 1.0;
+const GAMEOVER_GAIN = 1.8;
+sfxGameOver.volume = GAMEOVER_VOLUME;
 const allSfx = [sfxCorrect, sfxIncorrect, sfxFall, sfxSplash, sfxGameOver];
 // カウントダウンのビープ(WebAudio。ファイブボンバーから移植)。残り10〜6秒は 784Hz、5秒以下は 1175Hz + 少し大きく
 // 音量(gain)。BGM(0.4)に埋もれないよう大きめ。sine のままピークが 1.0 を超えない範囲
@@ -44,9 +73,29 @@ const BEEP_GAIN_NORMAL = 0.55; // 残り10〜6秒
 const BEEP_GAIN_URGENT = 0.75; // 残り5秒以下
 let countdownCtx: AudioContext | null = null;
 let beepMuted = false;
+let gameOverRouted = false;
+const routeGameOver = (ctx: AudioContext) => {
+  if (gameOverRouted) return;
+  gameOverRouted = true;
+  try {
+    const src = ctx.createMediaElementSource(sfxGameOver);
+    const gain = ctx.createGain();
+    gain.gain.value = GAMEOVER_GAIN;
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -6;
+    comp.knee.value = 6;
+    comp.ratio.value = 12;
+    comp.attack.value = 0.003;
+    comp.release.value = 0.1;
+    src.connect(gain).connect(comp).connect(ctx.destination);
+  } catch {
+    gameOverRouted = false; // 失敗時は素の要素音量(1.0)で鳴る
+  }
+};
 const initCountdownAudio = () => {
   try {
     countdownCtx ||= new AudioContext();
+    routeGameOver(countdownCtx);
     if (countdownCtx.state === 'suspended') void countdownCtx.resume().catch(() => {});
   } catch {
     /* 非対応環境では鳴らさない */
@@ -239,7 +288,7 @@ function App() {
   const correct = picked !== null && q && picked === q.answer;
 
   const start = useCallback(() => {
-    startBgm();
+    restartBgm();
     stopAllSfx();
     setImpacted(false);
     setCleared(false);
@@ -387,8 +436,14 @@ function App() {
 
   // GAME OVER の表示と同時にゲームオーバー音(着水音のあと)
   useEffect(() => {
-    if (phase === 'gameover') playAudio(sfxGameOver);
+    if (phase === 'gameover') {
+      playAudio(sfxGameOver);
+      fadeOutBgm(); // GAME OVER が出る瞬間にBGMを止めてゲームオーバー音を聞かせる
+    }
   }, [phase]);
+  useEffect(() => {
+    if (cleared) fadeOutBgm(); // CLEARED が出る瞬間にBGMを止める
+  }, [cleared]);
 
   // キーボード
   useEffect(() => {

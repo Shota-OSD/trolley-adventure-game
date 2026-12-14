@@ -36,3 +36,8 @@
 - カウントダウン音: 残り10秒以下で秒が変わるたびに WebAudio のビープ(10〜6秒は 784Hz・gain 0.55、5秒以下は 1175Hz・gain 0.75。`src/main.tsx` の `BEEP_GAIN_NORMAL` / `BEEP_GAIN_URGENT` で調整)。ファイブボンバーから移植。音源ファイルは不要。
 
 ※ 番組のスクリーンショットなどの参照画像(`reference/`)は著作物のため、リポジトリには含めていません(`.gitignore`)。落下音・着水音・正解/不正解音の配布元は要確認です。
+
+## BGM・音量の調整値(`src/main.tsx`)
+
+- `BGM_VOLUME = 0.4` / `BGM_FADE_MS = 500`: GAME OVER の表示時と CLEARED の表示時にBGMを0.5秒でフェードアウトして止める(落下中は維持)。リトライ/タイトルからの開始では最初から再生し直す。
+- `GAMEOVER_VOLUME = 1.0` / `GAMEOVER_GAIN = 1.8`: ゲームオーバー音は要素音量1.0 + WebAudio の GainNode 1.8倍(DynamicsCompressor でクリップ防止)。CLEARED の正解音(`correct.mp3`)は音量1.0。
