@@ -1,17 +1,19 @@
 import { StrictMode, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, useAnimate } from 'motion/react';
 import allQuestions from './data/questions.json';
 import './style.css';
 
 type Choice = { label: string; emoji?: string; image?: string };
 type RawQuestion = { id: number; genre: string; question: string; choices: Choice[]; answer: number };
 type Question = { id: number; question: string; choices: Choice[]; answer: number };
-type Phase = 'title' | 'question' | 'forward' | 'feint' | 'fall' | 'gameover' | 'clear';
+type Phase = 'title' | 'question' | 'suspense' | 'forward' | 'feint' | 'fall' | 'gameover' | 'clear';
 
 const TOTAL = 5;
-const TIME_LIMIT = 5000;
+const TIME_LIMIT_SEC = 15; // 1問の制限時間(秒)
+const TIME_LIMIT = TIME_LIMIT_SEC * 1000;
 const FEINT_INDEX = 3; // 4問目
+const SUSPENSE_MS = 5000; // 選択後の溜め
 const PHASE_MS = { forward: 1300, feint: 3000, fall: 2400 };
 
 // BGM は1つのインスタンスを使い回す(リトライしても二重再生しない)
@@ -20,6 +22,43 @@ bgm.loop = true;
 bgm.volume = 0.4;
 const startBgm = () => {
   if (bgm.paused) void bgm.play().catch(() => {});
+};
+
+// 効果音(結果発表時に再生)。iOS 対策で開始操作内に無音で一度再生して解錠する
+const sfxCorrect = new Audio(`${import.meta.env.BASE_URL}correct.mp3`);
+const sfxIncorrect = new Audio(`${import.meta.env.BASE_URL}incorrect.mp3`);
+const unlockSfx = () =>
+  [sfxCorrect, sfxIncorrect].forEach((a) => {
+    a.volume = 0;
+    void a.play().then(() => {
+      a.pause();
+      a.currentTime = 0;
+      a.volume = 1;
+    }).catch(() => {
+      a.volume = 1;
+    });
+  });
+const playSfx = (ok: boolean) => {
+  const a = ok ? sfxCorrect : sfxIncorrect;
+  a.currentTime = 0;
+  void a.play().catch(() => {});
+};
+
+// 一時停止に対応したタイマー。停止中は経過時間を保持し、再開時に残りだけ待つ
+const usePausableTimeout = (active: boolean, key: string, ms: number, paused: boolean, cb: () => void) => {
+  const cbRef = useRef(cb);
+  cbRef.current = cb;
+  const st = useRef({ key: '', elapsed: 0 });
+  useEffect(() => {
+    if (!active || paused) return;
+    if (st.current.key !== key) st.current = { key, elapsed: 0 };
+    const t0 = performance.now();
+    const id = window.setTimeout(() => cbRef.current(), Math.max(0, ms - st.current.elapsed));
+    return () => {
+      clearTimeout(id);
+      st.current.elapsed += performance.now() - t0;
+    };
+  }, [active, paused, key, ms]);
 };
 
 const shuffle = <T,>(arr: T[]): T[] => {
@@ -42,19 +81,31 @@ const pickQuestions = (): Question[] =>
 
 const assetUrl = (p: string) => `${import.meta.env.BASE_URL}${p.replace(/^\//, '')}`;
 
-function Trolley({ phase }: { phase: Phase }) {
-  const animate =
-    phase === 'fall'
-      ? { y: ['0%', '-95%', '-95%', '420%'], x: ['0%', '0%', '6%', '20%'], scale: [1, 0.62, 0.62, 0.4], rotate: [0, 0, 8, 75], opacity: [1, 1, 1, 0] }
-      : phase === 'feint'
-        ? { y: ['0%', '-95%', '-95%', '-95%', '-95%', '-95%', '0%'], scale: [1, 0.62, 0.62, 0.62, 0.62, 0.62, 1], rotate: [0, 0, 22, -6, 28, 0, 0], x: '0%', opacity: 1 }
-        : phase === 'forward'
-          ? { y: [0, -8, 0, -8, 0], x: '0%', scale: 1, rotate: 0, opacity: 1 }
-          : { y: 0, x: '0%', scale: 1, rotate: 0, opacity: 1 };
-  const duration = phase === 'fall' ? 2.2 : phase === 'feint' ? 2.8 : phase === 'forward' ? 0.9 : 0.3;
-  const times = phase === 'fall' ? [0, 0.35, 0.6, 1] : phase === 'feint' ? [0, 0.2, 0.35, 0.5, 0.65, 0.78, 1] : undefined;
+function Trolley({ phase, paused }: { phase: Phase; paused: boolean }) {
+  const [scope, animate] = useAnimate<HTMLDivElement>();
+  const ctl = useRef<ReturnType<typeof animate> | null>(null);
+  useEffect(() => {
+    const keyframes =
+      phase === 'suspense'
+        ? { y: ['0%', '-4%', '0%', '-4%', '0%'], x: ['0%', '-3%', '3%', '-3%', '0%'], rotate: [-3, 3, -3, 3, -3], scale: 1, opacity: 1 }
+        : phase === 'fall'
+          ? { y: ['0%', '-95%', '-95%', '420%'], x: ['0%', '0%', '6%', '20%'], scale: [1, 0.62, 0.62, 0.4], rotate: [0, 0, 8, 75], opacity: [1, 1, 1, 0] }
+          : phase === 'feint'
+            ? { y: ['0%', '-95%', '-95%', '-95%', '-95%', '-95%', '0%'], scale: [1, 0.62, 0.62, 0.62, 0.62, 0.62, 1], rotate: [0, 0, 22, -6, 28, 0, 0], x: '0%', opacity: 1 }
+            : phase === 'forward'
+              ? { y: ['0%', '-4%', '0%', '-4%', '0%'], x: '0%', scale: 1, rotate: 0, opacity: 1 }
+              : { y: '0%', x: '0%', scale: 1, rotate: 0, opacity: 1 };
+    const duration = phase === 'suspense' ? 0.35 : phase === 'fall' ? 2.2 : phase === 'feint' ? 2.8 : phase === 'forward' ? 0.9 : 0.3;
+    const times = phase === 'fall' ? [0, 0.35, 0.6, 1] : phase === 'feint' ? [0, 0.2, 0.35, 0.5, 0.65, 0.78, 1] : undefined;
+    ctl.current = animate(scope.current, keyframes, { duration, times, repeat: phase === 'suspense' ? Infinity : 0, ease: phase === 'fall' ? 'easeIn' : 'easeInOut' });
+    return () => ctl.current?.stop();
+  }, [phase]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (paused) ctl.current?.pause();
+    else ctl.current?.play();
+  }, [paused]);
   return (
-    <motion.div className="trolley" animate={animate} transition={{ duration, times, ease: phase === 'fall' ? 'easeIn' : 'easeInOut' }}>
+    <div className="trolley" ref={scope}>
       <svg viewBox="0 -14 200 144" aria-hidden>
         <ellipse cx="100" cy="122" rx="78" ry="7" fill="rgba(0,0,0,.45)" />
         <path d="M18 34 L182 34 L166 98 L34 98 Z" fill="#8a5a2b" stroke="#2d1a0a" strokeWidth="5" strokeLinejoin="round" />
@@ -73,11 +124,11 @@ function Trolley({ phase }: { phase: Phase }) {
         </g>
         <path d="M18 34 L182 34 L170 80 L30 80 Z" fill="none" />
       </svg>
-    </motion.div>
+    </div>
   );
 }
 
-function Card({ choice, side, state, disabled, onPick }: { choice: Choice; side: 'left' | 'right'; state: 'idle' | 'correct' | 'wrong' | 'dim'; disabled: boolean; onPick: () => void }) {
+function Card({ choice, side, state, disabled, onPick }: { choice: Choice; side: 'left' | 'right'; state: 'idle' | 'picked' | 'correct' | 'wrong' | 'dim'; disabled: boolean; onPick: () => void }) {
   return (
     <motion.button
       type="button"
@@ -108,6 +159,8 @@ function App() {
   const [remaining, setRemaining] = useState(TIME_LIMIT);
 
   const [muted, setMuted] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [run, setRun] = useState(0); // リトライ/タイトル復帰ごとに増やすタイマー識別子
   useEffect(() => {
     bgm.muted = muted;
   }, [muted]);
@@ -116,7 +169,10 @@ function App() {
   const correct = picked !== null && q && picked === q.answer;
 
   const start = useCallback(() => {
-    startBgm(); // クリック/タップ/キー操作の中で再生(自動再生制限対策)
+    startBgm();
+    setRun((r) => r + 1);
+    setPaused(false);
+    unlockSfx(); // クリック/タップ/キー操作の中で再生(自動再生制限対策)
     setQuestions(pickQuestions());
     setIndex(0);
     setPicked(null);
@@ -127,59 +183,92 @@ function App() {
 
   const answer = useCallback(
     (choice: number | null) => {
-      if (phase !== 'question' || !q) return;
+      if (phase !== 'question' || !q || paused) return;
       setPicked(choice);
       setTimedOut(choice === null);
-      if (choice === q.answer) setPhase(index === FEINT_INDEX ? 'feint' : 'forward');
-      else setPhase('fall');
+      if (choice !== null) {
+        setPhase('suspense'); // 溜めてから結果発表
+        return;
+      }
+      playSfx(false);
+      setPhase('fall');
     },
-    [phase, q, index],
+    [phase, q, paused],
   );
 
-  // 制限時間
+  // 溜め明けに結果を発表(フェイントは4問目の正解時のみ)
+  usePausableTimeout(phase === 'suspense' && !!q, `s-${run}-${index}`, SUSPENSE_MS, paused, () => {
+    const ok = picked === q.answer;
+    playSfx(ok);
+    setPhase(ok ? (index === FEINT_INDEX ? 'feint' : 'forward') : 'fall');
+  });
+
+  // 制限時間(一時停止中は経過を保持)
+  const qTimer = useRef({ key: '', elapsed: 0 });
   useEffect(() => {
-    if (phase !== 'question') return;
+    if (phase !== 'question' || paused) return;
+    const key = `q-${run}-${index}`;
+    if (qTimer.current.key !== key) {
+      qTimer.current = { key, elapsed: 0 };
+      setRemaining(TIME_LIMIT);
+    }
     const t0 = performance.now();
-    setRemaining(TIME_LIMIT);
+    const base = qTimer.current.elapsed;
     let raf = 0;
     const tick = () => {
-      const left = Math.max(0, TIME_LIMIT - (performance.now() - t0));
+      const used = base + performance.now() - t0;
+      qTimer.current.elapsed = used;
+      const left = Math.max(0, TIME_LIMIT - used);
       setRemaining(left);
       if (left <= 0) answer(null);
       else raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [phase, index, answer]);
+  }, [phase, index, run, paused, answer]);
 
   // 演出フェーズの遷移
-  useEffect(() => {
-    if (phase === 'forward' || phase === 'feint') {
-      const id = window.setTimeout(() => {
-        if (phase === 'feint') {
-          setPhase('forward'); // フェイント後に前進
-          return;
-        }
-        if (index + 1 >= TOTAL) setPhase('clear');
-        else {
-          setIndex(index + 1);
-          setPicked(null);
-          setTimedOut(false);
-          setPhase('question');
-        }
-      }, phase === 'feint' ? PHASE_MS.feint : PHASE_MS.forward);
-      return () => clearTimeout(id);
+  usePausableTimeout(phase === 'forward' || phase === 'feint', `${phase}-${run}-${index}`, phase === 'feint' ? PHASE_MS.feint : PHASE_MS.forward, paused, () => {
+    if (phase === 'feint') {
+      setPhase('forward'); // フェイント後に前進
+      return;
     }
-    if (phase === 'fall') {
-      const id = window.setTimeout(() => setPhase('gameover'), PHASE_MS.fall);
-      return () => clearTimeout(id);
+    if (index + 1 >= TOTAL) setPhase('clear');
+    else {
+      setIndex(index + 1);
+      setPicked(null);
+      setTimedOut(false);
+      setPhase('question');
     }
-  }, [phase, index]);
+  });
+  usePausableTimeout(phase === 'fall', `fall-${run}-${index}`, PHASE_MS.fall, paused, () => setPhase('gameover'));
+
+  const canPause = phase === 'question' || phase === 'suspense' || phase === 'forward' || phase === 'feint' || phase === 'fall';
+  const pause = useCallback(() => {
+    setPaused(true);
+    bgm.pause();
+  }, []);
+  const resume = useCallback(() => {
+    setPaused(false);
+    startBgm();
+  }, []);
+  const toTitle = useCallback(() => {
+    setPaused(false);
+    bgm.pause();
+    bgm.currentTime = 0;
+    setPhase('title');
+  }, []);
 
   // キーボード
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.repeat) return;
+      if (canPause && (e.key === 'Escape' || e.key === 'p' || e.key === 'P')) {
+        if (paused) resume();
+        else pause();
+        return;
+      }
+      if (paused) return;
       if (phase === 'question') {
         if (e.key === 'ArrowLeft') answer(0);
         else if (e.key === 'ArrowRight') answer(1);
@@ -190,20 +279,21 @@ function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [phase, answer, start]);
+  }, [phase, answer, start, canPause, paused, pause, resume]);
 
   const playing = phase !== 'title' && !!q;
   const judged = phase === 'forward' || phase === 'feint' || phase === 'fall';
-  const cardState = (i: number): 'idle' | 'correct' | 'wrong' | 'dim' => {
+  const cardState = (i: number): 'idle' | 'picked' | 'correct' | 'wrong' | 'dim' => {
+    if (phase === 'suspense') return picked === i ? 'picked' : 'dim';
     if (!judged || !q) return 'idle';
     if (i === q.answer) return phase === 'fall' ? 'correct' : 'correct';
     return picked === i ? 'wrong' : 'dim';
   };
-  const urgent = remaining < 2000;
+  const urgent = remaining < 3000;
   const abyss = phase === 'fall' || phase === 'feint';
 
   return (
-    <div className={`stage ${phase === 'forward' ? 'moving' : ''} ${phase === 'feint' ? 'tense' : ''} ${phase === 'fall' ? 'falling' : ''}`}>
+    <div className={`stage ${paused ? 'paused' : ''} ${phase === 'forward' ? 'fast' : phase === 'question' || phase === 'suspense' ? 'run' : ''} ${phase === 'feint' || phase === 'suspense' ? 'tense' : ''} ${phase === 'fall' ? 'falling' : ''}`}>
       <div className="cave" aria-hidden>
         <div className="tunnel" />
         <div className="wall wall-left" />
@@ -235,9 +325,12 @@ function App() {
         <div className="hud">
           <span className="hud-step">第 {index + 1} 問 / {TOTAL}</span>
           <div className={`timer ${urgent ? 'urgent' : ''}`} role="timer" aria-label="残り時間">
-            <div className="timer-bar" style={{ transform: `scaleX(${phase === 'question' ? remaining / TIME_LIMIT : judged ? 0 : 1})` }} />
-            <span className="timer-num">{phase === 'question' ? Math.ceil(remaining / 1000) : '-'}</span>
+            <div className="timer-bar" style={{ transform: `scaleX(${phase === 'question' || phase === 'suspense' ? remaining / TIME_LIMIT : judged ? 0 : 1})` }} />
+            <span className="timer-num">{phase === 'question' || phase === 'suspense' ? Math.ceil(remaining / 1000) : '-'}</span>
           </div>
+          {canPause && (
+            <button type="button" className="pause" onClick={pause} aria-label="一時停止">⏸</button>
+          )}
         </div>
       )}
 
@@ -245,12 +338,17 @@ function App() {
         {playing && (
           <div className="cards" key={q.id}>
             {q.choices.map((c, i) => (
-              <Card key={i} choice={c} side={i === 0 ? 'left' : 'right'} state={cardState(i)} disabled={phase !== 'question'} onPick={() => answer(i)} />
+              <Card key={i} choice={c} side={i === 0 ? 'left' : 'right'} state={cardState(i)} disabled={phase !== 'question' || paused} onPick={() => answer(i)} />
             ))}
           </div>
         )}
-        <Trolley phase={phase} />
+        <Trolley phase={phase} paused={paused} />
         <AnimatePresence>
+          {phase === 'suspense' && (
+            <motion.div className="callout suspense" key="sus" initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}>
+              どっちだ…！？
+            </motion.div>
+          )}
           {phase === 'feint' && (
             <motion.div className="callout" initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}>
               あぶない…！
@@ -269,11 +367,21 @@ function App() {
         </AnimatePresence>
       </main>
 
+      {paused && (
+        <div className="overlay pause-overlay" role="dialog" aria-label="一時停止">
+          <div className="panel">
+            <h2 className="win">一時停止中</h2>
+            <button className="btn" onClick={resume} autoFocus>再開</button>
+            <button className="btn sub" onClick={toTitle}>タイトルに戻る</button>
+          </div>
+        </div>
+      )}
+
       <AnimatePresence>
         {phase === 'title' && (
           <motion.div className="overlay" key="title" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
             <div className="panel">
-              <p className="panel-lead">全{TOTAL}問・制限時間は1問{TIME_LIMIT / 1000}秒</p>
+              <p className="panel-lead">全{TOTAL}問・制限時間は1問{TIME_LIMIT_SEC}秒</p>
               <p>正しいと思う方を選んで、トロッコを進めよう。<br />間違えると…奈落へまっさかさま！</p>
               <p className="panel-keys">PC：← / → キーまたはクリック　スマホ：タップ</p>
               <button className="btn" onClick={start} autoFocus>スタート</button>
