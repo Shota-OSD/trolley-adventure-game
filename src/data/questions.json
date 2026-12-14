@@ -1,0 +1,354 @@
+[
+  {
+    "id": 1,
+    "genre": "general",
+    "question": "日本で一番高い山は?",
+    "choices": [
+      {
+        "label": "富士山",
+        "emoji": "🗻"
+      },
+      {
+        "label": "北岳",
+        "emoji": "⛰️"
+      }
+    ],
+    "answer": 0
+  },
+  {
+    "id": 2,
+    "genre": "music",
+    "question": "ベートーベンの交響曲『運命』は?",
+    "choices": [
+      {
+        "label": "交響曲第5番",
+        "emoji": "🎼"
+      },
+      {
+        "label": "交響曲第6番",
+        "emoji": "🎼"
+      }
+    ],
+    "answer": 0
+  },
+  {
+    "id": 3,
+    "genre": "geo",
+    "question": "オーストラリアの首都は?",
+    "choices": [
+      {
+        "label": "キャンベラ",
+        "emoji": "🏛️"
+      },
+      {
+        "label": "シドニー",
+        "emoji": "🌉"
+      }
+    ],
+    "answer": 0
+  },
+  {
+    "id": 4,
+    "genre": "general",
+    "question": "太陽系で最も大きい惑星は?",
+    "choices": [
+      {
+        "label": "木星",
+        "emoji": "🪐"
+      },
+      {
+        "label": "土星",
+        "emoji": "🪐"
+      }
+    ],
+    "answer": 0
+  },
+  {
+    "id": 5,
+    "genre": "music",
+    "question": "「ドレミファソラシド」で「ミ」の次は?",
+    "choices": [
+      {
+        "label": "ファ",
+        "emoji": "🎹"
+      },
+      {
+        "label": "ソ",
+        "emoji": "🎹"
+      }
+    ],
+    "answer": 0
+  },
+  {
+    "id": 6,
+    "genre": "geo",
+    "question": "ブラジルの公用語は?",
+    "choices": [
+      {
+        "label": "ポルトガル語",
+        "emoji": "🇧🇷"
+      },
+      {
+        "label": "スペイン語",
+        "emoji": "🇪🇸"
+      }
+    ],
+    "answer": 0
+  },
+  {
+    "id": 7,
+    "genre": "geo",
+    "question": "面積が最も大きい都道府県は?",
+    "choices": [
+      {
+        "label": "北海道",
+        "emoji": "🦀"
+      },
+      {
+        "label": "岩手県",
+        "emoji": "🐎"
+      }
+    ],
+    "answer": 0
+  },
+  {
+    "id": 8,
+    "genre": "general",
+    "question": "水の化学式は?",
+    "choices": [
+      {
+        "label": "H₂O",
+        "emoji": "💧"
+      },
+      {
+        "label": "CO₂",
+        "emoji": "☁️"
+      }
+    ],
+    "answer": 0
+  },
+  {
+    "id": 9,
+    "genre": "art",
+    "question": "『モナ・リザ』を描いたのは?",
+    "choices": [
+      {
+        "label": "ダ・ヴィンチ",
+        "emoji": "🎨"
+      },
+      {
+        "label": "ミケランジェロ",
+        "emoji": "🗿"
+      }
+    ],
+    "answer": 0
+  },
+  {
+    "id": 10,
+    "genre": "music",
+    "question": "『四季』を作曲したのは?",
+    "choices": [
+      {
+        "label": "ヴィヴァルディ",
+        "emoji": "🎻"
+      },
+      {
+        "label": "バッハ",
+        "emoji": "🎹"
+      }
+    ],
+    "answer": 0
+  },
+  {
+    "id": 11,
+    "genre": "geo",
+    "question": "エベレストがある山脈は?",
+    "choices": [
+      {
+        "label": "ヒマラヤ山脈",
+        "emoji": "🏔️"
+      },
+      {
+        "label": "アルプス山脈",
+        "emoji": "⛰️"
+      }
+    ],
+    "answer": 0
+  },
+  {
+    "id": 12,
+    "genre": "general",
+    "question": "日本の初代内閣総理大臣は?",
+    "choices": [
+      {
+        "label": "伊藤博文",
+        "emoji": "🎩"
+      },
+      {
+        "label": "大久保利通",
+        "emoji": "🎩"
+      }
+    ],
+    "answer": 0
+  },
+  {
+    "id": 13,
+    "genre": "music",
+    "question": "ヴァイオリンの弦は何本?",
+    "choices": [
+      {
+        "label": "4本",
+        "emoji": "🎻"
+      },
+      {
+        "label": "6本",
+        "emoji": "🎸"
+      }
+    ],
+    "answer": 0
+  },
+  {
+    "id": 14,
+    "genre": "geo",
+    "question": "面積が世界一大きい国は?",
+    "choices": [
+      {
+        "label": "ロシア",
+        "emoji": "🇷🇺"
+      },
+      {
+        "label": "カナダ",
+        "emoji": "🇨🇦"
+      }
+    ],
+    "answer": 0
+  },
+  {
+    "id": 15,
+    "genre": "general",
+    "question": "1ダースはいくつ?",
+    "choices": [
+      {
+        "label": "12個",
+        "emoji": "🥚"
+      },
+      {
+        "label": "10個",
+        "emoji": "🔟"
+      }
+    ],
+    "answer": 0
+  },
+  {
+    "id": 16,
+    "genre": "general",
+    "question": "地球に最も近い恒星は?",
+    "choices": [
+      {
+        "label": "太陽",
+        "emoji": "☀️"
+      },
+      {
+        "label": "シリウス",
+        "emoji": "⭐"
+      }
+    ],
+    "answer": 0
+  },
+  {
+    "id": 17,
+    "genre": "geo",
+    "question": "イタリアの首都は?",
+    "choices": [
+      {
+        "label": "ローマ",
+        "emoji": "🏛️"
+      },
+      {
+        "label": "ミラノ",
+        "emoji": "👗"
+      }
+    ],
+    "answer": 0
+  },
+  {
+    "id": 18,
+    "genre": "literature",
+    "question": "『吾輩は猫である』の作者は?",
+    "choices": [
+      {
+        "label": "夏目漱石",
+        "emoji": "🐱"
+      },
+      {
+        "label": "森鷗外",
+        "emoji": "📖"
+      }
+    ],
+    "answer": 0
+  },
+  {
+    "id": 19,
+    "genre": "general",
+    "question": "大人の人体の骨の数は約?",
+    "choices": [
+      {
+        "label": "206本",
+        "emoji": "🦴"
+      },
+      {
+        "label": "306本",
+        "emoji": "💀"
+      }
+    ],
+    "answer": 0
+  },
+  {
+    "id": 20,
+    "genre": "music",
+    "question": "ビートルズの出身国は?",
+    "choices": [
+      {
+        "label": "イギリス",
+        "emoji": "🇬🇧"
+      },
+      {
+        "label": "アメリカ",
+        "emoji": "🇺🇸"
+      }
+    ],
+    "answer": 0
+  },
+  {
+    "id": 21,
+    "genre": "general",
+    "question": "光の三原色は?",
+    "choices": [
+      {
+        "label": "赤・緑・青",
+        "emoji": "💡"
+      },
+      {
+        "label": "赤・黄・青",
+        "emoji": "🎨"
+      }
+    ],
+    "answer": 0
+  },
+  {
+    "id": 22,
+    "genre": "general",
+    "question": "日本の国鳥は?",
+    "choices": [
+      {
+        "label": "キジ",
+        "emoji": "🐦"
+      },
+      {
+        "label": "ツル",
+        "emoji": "🦢"
+      }
+    ],
+    "answer": 0
+  }
+]
