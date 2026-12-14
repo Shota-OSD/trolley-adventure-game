@@ -37,6 +37,9 @@ const sfxFall = mkSfx('falling-whistle.mp3'); // 崖を越えて落下開始
 const sfxSplash = mkSfx('splash.mp3'); // 溶岩へ突入
 const allSfx = [sfxCorrect, sfxIncorrect, sfxFall, sfxSplash];
 // カウントダウンのビープ(WebAudio。ファイブボンバーから移植)。残り10〜6秒は 784Hz、5秒以下は 1175Hz + 少し大きく
+// 音量(gain)。BGM(0.4)に埋もれないよう大きめ。sine のままピークが 1.0 を超えない範囲
+const BEEP_GAIN_NORMAL = 0.55; // 残り10〜6秒
+const BEEP_GAIN_URGENT = 0.75; // 残り5秒以下
 let countdownCtx: AudioContext | null = null;
 let beepMuted = false;
 const initCountdownAudio = () => {
@@ -57,7 +60,7 @@ const beep = (seconds: number) => {
     osc.type = 'sine';
     osc.frequency.setValueAtTime(seconds <= 5 ? 1175 : 784, now);
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(seconds <= 5 ? 0.42 : 0.32, now + 0.01);
+    gain.gain.exponentialRampToValueAtTime(seconds <= 5 ? BEEP_GAIN_URGENT : BEEP_GAIN_NORMAL, now + 0.01);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.2);
     osc.connect(gain).connect(ctx.destination);
     osc.start(now);
