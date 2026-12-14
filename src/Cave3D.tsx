@@ -2,7 +2,8 @@ import { useEffect, useRef } from 'react';
 import type * as THREE_NS from 'three';
 
 export type RunMode = 'stop' | 'run' | 'fast';
-export type CaveControl = { mode: RunMode; suspense: boolean; paused: boolean };
+export type CaveEvent = 'none' | 'fall' | 'feint';
+export type CaveControl = { mode: RunMode; suspense: boolean; paused: boolean; event: CaveEvent };
 
 // 速度(ワールド単位/秒)と枕木間隔。間隔が一定なので速くても規則的に流れる
 const SPEED = { stop: 0, run: 7, fast: 17 } as const;
@@ -14,6 +15,13 @@ const TORCH_COUNT = Math.floor(LENGTH / TORCH_GAP);
 const EMBERS = 5;
 const R = 3.3; // トンネル半径
 const FLOOR_Y = -1.2;
+const LAVA_Y = -10;
+const CAM_Z = Z_NEAR - 1;
+const OMEN_S = 0.7; // 不正解/フェイントの予兆(崩落)の長さ
+const GRAVITY = 12;
+const FEINT_GAP = 9; // フェイント時に床が無くなる長さ(橋渡し)
+const OFF = 1e5;
+const smooth = (k: number) => (k <= 0 ? 0 : k >= 1 ? 1 : k * k * (3 - 2 * k));
 
 export const hasWebGL = () => {
   try {
@@ -27,6 +35,8 @@ export const hasWebGL = () => {
 /** 3D の洞窟トンネル。three.js は動的 import(読み込み前/失敗時は onFail で CSS 背景へ) */
 export function Cave3D({ control, onFail }: { control: React.MutableRefObject<CaveControl>; onFail: () => void }) {
   const host = useRef<HTMLDivElement>(null);
+  const glowEl = useRef<HTMLDivElement>(null);
+  const flashEl = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let disposed = false;
@@ -51,7 +61,8 @@ export function Cave3D({ control, onFail }: { control: React.MutableRefObject<Ca
         return;
       }
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-      el.appendChild(renderer.domElement);
+      el.insertBefore(renderer.domElement, el.firstChild);
+      renderer.localClippingEnabled = true;
       renderer.domElement.className = 'cave3d-canvas';
 
       const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -165,11 +176,30 @@ export function Cave3D({ control, onFail }: { control: React.MutableRefObject<Ca
       });
       glowTex.wrapS = glowTex.wrapT = T.ClampToEdgeWrapping;
 
+      // 崖(奈落): 画面座標 z=e1 より奥〜e2 の範囲の床/レール/トンネル下半分を消す(クリッピング)
+      const mkPlane = (nz: number) => new T.Plane(new T.Vector3(0, 0, nz), 0);
+      const pNear = mkPlane(1); // 保持: z >= e1
+      const pFar = mkPlane(-1); // 保持: z <= e2
+      const rNear = mkPlane(1);
+      const rFar = mkPlane(-1);
+      const pitNear = mkPlane(-1); // 穴の壁: e2 <= z <= e1 だけ表示
+      const pitFar = mkPlane(1);
+      const pFloorY = new T.Plane(new T.Vector3(0, 1, 0), -FLOOR_Y);
+      const setGap = (e1: number, e2: number, railsToo: boolean) => {
+        pNear.constant = -e1;
+        pFar.constant = e2;
+        rNear.constant = railsToo ? -e1 : OFF;
+        rFar.constant = railsToo ? e2 : -OFF;
+        pitNear.constant = e1;
+        pitFar.constant = -e2;
+      };
+      setGap(-OFF, -OFF * 2, false);
+
       // ---------- tunnel ----------
       scene.add(new T.AmbientLight(0x3a2616, 1.1));
       const tunnelGeo = new T.CylinderGeometry(R, R, LENGTH, 28, 1, true);
       tunnelGeo.rotateX(Math.PI / 2);
-      const tunnelMat = new T.MeshLambertMaterial({ map: brickTex, side: T.BackSide });
+      const tunnelMat = new T.MeshLambertMaterial({ map: brickTex, side: T.BackSide, clippingPlanes: [pNear, pFar, pFloorY], clipIntersection: true });
       const tunnel = new T.Mesh(tunnelGeo, tunnelMat);
       tunnel.position.set(0, 0.3, Z_NEAR - LENGTH / 2);
       scene.add(tunnel);
@@ -177,7 +207,7 @@ export function Cave3D({ control, onFail }: { control: React.MutableRefObject<Ca
 
       const floorGeo = new T.PlaneGeometry(6, LENGTH);
       floorGeo.rotateX(-Math.PI / 2);
-      const floorMat = new T.MeshLambertMaterial({ map: gravelTex });
+      const floorMat = new T.MeshLambertMaterial({ map: gravelTex, clippingPlanes: [pNear, pFar], clipIntersection: true });
       const floor = new T.Mesh(floorGeo, floorMat);
       floor.position.set(0, FLOOR_Y, Z_NEAR - LENGTH / 2);
       scene.add(floor);
@@ -186,7 +216,7 @@ export function Cave3D({ control, onFail }: { control: React.MutableRefObject<Ca
       // ---------- rails (連続した2本) と枕木(流れる) ----------
       const GAUGE = 0.62;
       const railGeo = new T.BoxGeometry(0.09, 0.12, LENGTH);
-      const railMat = new T.MeshPhongMaterial({ color: 0xd8dde6, emissive: 0x3c414c, specular: 0xffffff, shininess: 140 });
+      const railMat = new T.MeshPhongMaterial({ color: 0xd8dde6, emissive: 0x3c414c, specular: 0xffffff, shininess: 140, clippingPlanes: [rNear, rFar], clipIntersection: true });
       [-GAUGE, GAUGE].forEach((x) => {
         const m = new T.Mesh(railGeo, railMat);
         m.position.set(x, FLOOR_Y + 0.17, Z_NEAR - LENGTH / 2);
@@ -196,7 +226,7 @@ export function Cave3D({ control, onFail }: { control: React.MutableRefObject<Ca
 
       const sleeperCount = Math.ceil(LENGTH / SLEEPER_GAP);
       const sleeperGeo = new T.BoxGeometry(2.1, 0.11, 0.3);
-      const sleeperMat = new T.MeshLambertMaterial({ map: woodTex });
+      const sleeperMat = new T.MeshLambertMaterial({ map: woodTex, clippingPlanes: [rNear, rFar], clipIntersection: true });
       const sleepers = new T.InstancedMesh(sleeperGeo, sleeperMat, sleeperCount);
       sleepers.frustumCulled = false;
       scene.add(sleepers);
@@ -249,13 +279,76 @@ export function Cave3D({ control, onFail }: { control: React.MutableRefObject<Ca
       scene.add(embers);
       disposables.push(emberGeo, emberMat);
 
+      // ---------- 奈落: 穴の壁と溶岩の海 ----------
+      const pitWallGeo = new T.PlaneGeometry(LENGTH * 1.5, 12);
+      const pitWalls = [-1, 1].map((side) => {
+        const tex = brickTex.clone();
+        tex.repeat.set((LENGTH * 1.5) / 3.45, 12 / 1.72);
+        tex.needsUpdate = true;
+        disposables.push(tex);
+        const mat = new T.MeshLambertMaterial({ map: tex, clippingPlanes: [pitNear, pitFar] });
+        disposables.push(mat);
+        const m = new T.Mesh(pitWallGeo, mat);
+        m.geometry = pitWallGeo;
+        m.rotation.y = side < 0 ? Math.PI / 2 : -Math.PI / 2;
+        m.position.set(side * 2.95, FLOOR_Y - 6, Z_NEAR - LENGTH / 2);
+        m.visible = false;
+        scene.add(m);
+        return { m, tex, side };
+      });
+      disposables.push(pitWallGeo);
+      const lavaGeo = new T.PlaneGeometry(14, 90);
+      lavaGeo.rotateX(-Math.PI / 2);
+      const lavaMat = new T.ShaderMaterial({
+        uniforms: { uTime: { value: 0 }, uGlow: { value: 0.5 } },
+        vertexShader: 'varying vec3 vP;void main(){vP=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.);}',
+        fragmentShader: `uniform float uTime;uniform float uGlow;varying vec3 vP;
+float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
+float fbm(vec2 p){float v=0.,a=.5;for(int i=0;i<4;i++){v+=a*n(p);p=p*2.03+vec2(1.7,9.2);a*=.5;}return v;}
+void main(){
+  vec2 p=vP.xz*.32;float t=uTime*.16;
+  float a=fbm(p+vec2(t,-t*.7));
+  float b=fbm(p*1.7-vec2(t*1.3,t)+a*1.6);
+  vec3 col=mix(vec3(.10,.015,.0),vec3(.85,.10,.0),smoothstep(.2,.5,b));
+  col=mix(col,vec3(1.,.5,.05),smoothstep(.45,.7,b));
+  col=mix(col,vec3(1.,.9,.4),smoothstep(.72,.9,b));
+  vec2 q=p*6.;float bub=smoothstep(.9,.96,n(q+vec2(0.,uTime*.7)))*(.5+.5*sin(uTime*5.+h(floor(q))*6.28));
+  col+=vec3(1.,.6,.2)*bub;
+  gl_FragColor=vec4(col*uGlow,1.);}`,
+        fog: false,
+      });
+      const lava = new T.Mesh(lavaGeo, lavaMat);
+      lava.position.set(0, LAVA_Y, -20);
+      lava.visible = false;
+      lava.frustumCulled = false;
+      scene.add(lava);
+      disposables.push(lavaGeo, lavaMat);
+      const lavaLight = new T.PointLight(0xff5a10, 0, 16, 2);
+      lavaLight.position.set(0, LAVA_Y + 3, 0);
+      scene.add(lavaLight);
+      const SPARKS = 56;
+      const sparkGeo = new T.BufferGeometry();
+      const sparkPos = new Float32Array(SPARKS * 3);
+      const sparkSeed = new Float32Array(SPARKS).map((_, i) => ((i * 0.6180339) % 1));
+      sparkGeo.setAttribute('position', new T.BufferAttribute(sparkPos, 3));
+      const sparkMat = new T.PointsMaterial({ map: glowTex, size: 0.3, blending: T.AdditiveBlending, depthWrite: false, transparent: true, fog: false, color: 0xff8a30 });
+      const sparks = new T.Points(sparkGeo, sparkMat);
+      sparks.frustumCulled = false;
+      sparks.visible = false;
+      scene.add(sparks);
+      disposables.push(sparkGeo, sparkMat);
+
       // ---------- resize / loop ----------
+      let baseFov = 62;
+      let fovX = 0;
       const resize = () => {
         const w = el.clientWidth || 1;
         const h = el.clientHeight || 1;
         renderer.setSize(w, h, false);
         camera.aspect = w / h;
-        camera.fov = w / h < 1 ? 74 : 62;
+        baseFov = w / h < 1 ? 74 : 62;
+        camera.fov = baseFov + fovX;
         camera.updateProjectionMatrix();
       };
       const ro = new ResizeObserver(resize);
@@ -270,6 +363,36 @@ export function Cave3D({ control, onFail }: { control: React.MutableRefObject<Ca
       let raf = 0;
       const tmp = new T.Vector3();
 
+      // ---- 不正解(fall)/フェイント(feint)の演出状態 ----
+      let ev: CaveEvent = 'none';
+      let evT = 0;
+      let stage = 0;
+      let stageT = 0;
+      let edgeW = 0;
+      let drop = 0;
+      let dropHold = 0;
+      let pitchX = 0;
+      let evShake = 0;
+      let glow = 0;
+      let flashV = 0;
+      let omenK = 0;
+      const ANG0 = Math.atan(0.55 / 14);
+      const startEvent = () => {
+        evT = stage = stageT = 0;
+        drop = dropHold = pitchX = fovX = evShake = glow = flashV = omenK = 0;
+        setGap(-OFF, -OFF * 2, false);
+        const on = ev !== 'none';
+        lava.visible = sparks.visible = on;
+        pitWalls.forEach((w) => (w.m.visible = on));
+        (scene.fog as THREE_NS.Fog).near = 5;
+        (scene.fog as THREE_NS.Fog).far = 34;
+        lavaLight.intensity = 0;
+        camera.fov = baseFov;
+        camera.updateProjectionMatrix();
+        if (glowEl.current) glowEl.current.style.opacity = '0';
+        if (flashEl.current) flashEl.current.style.opacity = '0';
+      };
+
       const frame = () => {
         raf = requestAnimationFrame(frame);
         const now = performance.now();
@@ -278,8 +401,93 @@ export function Cave3D({ control, onFail }: { control: React.MutableRefObject<Ca
         const c = control.current;
         if (c.paused) return;
         time += dt;
+        if (c.event !== ev) {
+          ev = c.event;
+          startEvent();
+        }
 
-        const target = reduce ? 0 : SPEED[c.mode];
+        let override: number | null = null;
+        if (ev !== 'none') {
+          evT += dt;
+          const k = Math.min(1, evT / OMEN_S);
+          omenK = smooth(k);
+          const eEnd = ev === 'fall' ? -9 : -6;
+          if (evT < OMEN_S) edgeW = -38 + (eEnd + 38) * (1 - (1 - k) * (1 - k)) - dist; // 崩落が手前へ迫る
+          const e1 = edgeW + dist;
+          const e2 = ev === 'fall' ? -OFF * 2 : e1 - FEINT_GAP;
+          if (ev === 'fall') {
+            setGap(e1, e2, true);
+            if (stage === 0) {
+              override = evT < OMEN_S ? 7 : 8.5;
+              glow = 0.12 + 0.2 * omenK;
+              if (e1 >= CAM_Z - 0.25 || evT > 3.2) stage = 1;
+            } else if (stage === 1) {
+              stageT += dt;
+              override = 2.5;
+              drop = 0.5 * GRAVITY * stageT * stageT;
+              pitchX = 1.25 * smooth(stageT / 1.1);
+              fovX = 16 * smooth(stageT / 1.2);
+              evShake = 0.12 + 0.25 * Math.min(1, stageT / 1.2);
+              glow = Math.min(1, 0.3 + stageT * 0.7);
+              if (0.05 - drop <= LAVA_Y + 1.4) {
+                stage = 2;
+                stageT = 0;
+                dropHold = drop;
+              }
+            } else {
+              stageT += dt;
+              override = 0;
+              drop = dropHold + stageT * 1.5;
+              evShake = 0.3 * Math.max(0, 1 - stageT * 2);
+              glow = 1.1;
+              flashV = stageT < 0.28 ? stageT / 0.28 : Math.max(0.45, 1 - (stageT - 0.28) * 0.8);
+            }
+          } else {
+            // フェイント: 同じ崖。レールと枕木は残り、橋として渡り切る
+            setGap(e1, e2, false);
+            if (stage === 0) {
+              override = evT < OMEN_S ? 7 : 6;
+              glow = 0.15 + 0.25 * omenK;
+              if (e1 >= CAM_Z) stage = 1;
+            } else if (stage === 1) {
+              stageT += dt;
+              override = 4.5;
+              glow = 0.8;
+              pitchX = 0.3 * smooth(stageT / 0.5);
+              fovX = 6 * smooth(stageT / 0.5);
+              evShake = 0.25;
+              drop = 0.08 * Math.abs(Math.sin(stageT * 4));
+              if (e2 >= CAM_Z) stage = 2;
+            } else {
+              override = 6;
+              setGap(-OFF, -OFF * 2, false);
+              const r = Math.min(1, dt * 4);
+              pitchX -= pitchX * r;
+              fovX -= fovX * r;
+              evShake -= evShake * r;
+              drop -= drop * r;
+              glow -= glow * Math.min(1, dt * 3);
+            }
+          }
+          const fog = scene.fog as THREE_NS.Fog; // 先が暗くなる
+          fog.near = 5 - 2 * omenK;
+          fog.far = 34 - 16 * omenK;
+          lavaMat.uniforms.uTime.value = time;
+          lavaMat.uniforms.uGlow.value = 0.35 + glow * 1.2;
+          lavaLight.intensity = glow * 150;
+          if (glowEl.current) glowEl.current.style.opacity = String(Math.min(1, glow * 0.95));
+          if (flashEl.current) flashEl.current.style.opacity = String(flashV);
+          pitWalls.forEach((w) => (w.tex.offset.x = (w.side < 0 ? 1 : -1) * (dist / 3.45)));
+          for (let i = 0; i < SPARKS; i++) {
+            const life = (sparkSeed[i] + time * (0.25 + (i % 5) * 0.07)) % 1;
+            sparkPos[i * 3] = Math.sin(i * 12.99) * 3.2;
+            sparkPos[i * 3 + 1] = LAVA_Y + life * 6;
+            sparkPos[i * 3 + 2] = -1 - ((i * 37) % 15) + Math.sin(life * 6 + i) * 0.3;
+          }
+          sparkGeo.attributes.position.needsUpdate = true;
+        }
+
+        const target = override ?? (reduce ? 0 : SPEED[c.mode]);
         speed += (target - speed) * Math.min(1, dt * (target > speed ? 3 : 6));
         dist += speed * dt;
         const shakeTarget = reduce ? 0 : c.suspense ? 1 : c.mode === 'fast' ? 0.55 : c.mode === 'run' ? 0.3 : 0;
@@ -310,7 +518,7 @@ export function Cave3D({ control, onFail }: { control: React.MutableRefObject<Ca
           t.flame.getWorldPosition(tmp);
           l.position.copy(tmp).setX(tmp.x - t.side * 0.5);
           const f = 0.78 + 0.22 * Math.sin(time * 13 + t.phase) + 0.12 * Math.sin(time * 29 + t.phase * 1.3);
-          l.intensity = 34 * f;
+          l.intensity = 34 * f * (1 - 0.5 * omenK);
         });
         // 火の粉
         for (let i = 0; i < torches.length; i++) {
@@ -327,11 +535,18 @@ export function Cave3D({ control, onFail }: { control: React.MutableRefObject<Ca
         emberGeo.attributes.position.needsUpdate = true;
 
         // カメラ(前進中の揺れ。溜め中は強く)
-        const amp = shake * (c.suspense ? 0.1 : 0.045);
+        const amp = shake * (c.suspense ? 0.1 : 0.045) + (reduce ? 0 : evShake * 0.3);
         const sx = Math.sin(time * (c.suspense ? 34 : 17)) * amp * 0.6;
         const sy = Math.sin(time * (c.suspense ? 41 : 21) + 1) * amp;
-        camera.position.set(sx, 0.05 + sy, Z_NEAR - 1);
-        camera.lookAt(sx * 0.3, -0.5, -12);
+        const camY = 0.05 + sy - drop;
+        camera.position.set(sx, camY, CAM_Z);
+        headlight.position.y = camY + 0.35;
+        const pitch = ANG0 + pitchX;
+        camera.lookAt(sx * 0.3, camY - Math.sin(pitch) * 14, CAM_Z - Math.cos(pitch) * 14);
+        if (Math.abs(camera.fov - (baseFov + fovX)) > 0.01) {
+          camera.fov = baseFov + fovX;
+          camera.updateProjectionMatrix();
+        }
         camera.rotation.z = Math.sin(time * 15) * shake * (c.suspense ? 0.025 : 0.006);
 
         renderer.render(scene, camera);
@@ -352,5 +567,10 @@ export function Cave3D({ control, onFail }: { control: React.MutableRefObject<Ca
     };
   }, [control, onFail]);
 
-  return <div className="cave cave3d" ref={host} aria-hidden />;
+  return (
+    <div className="cave cave3d" ref={host} aria-hidden>
+      <div className="lava-glow" ref={glowEl} />
+      <div className="lava-flash" ref={flashEl} />
+    </div>
+  );
 }

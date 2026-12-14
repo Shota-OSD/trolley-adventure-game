@@ -1,6 +1,6 @@
 import { StrictMode, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { motion, AnimatePresence, useAnimate } from 'motion/react';
+import { motion, AnimatePresence } from 'motion/react';
 import allQuestions from './data/questions.json';
 import { Cave3D, hasWebGL, type CaveControl } from './Cave3D';
 import './style.css';
@@ -15,7 +15,7 @@ const TIME_LIMIT_SEC = 15; // 1問の制限時間(秒)
 const TIME_LIMIT = TIME_LIMIT_SEC * 1000;
 const FEINT_INDEX = 3; // 4問目
 const SUSPENSE_MS = 5000; // 選択後の溜め
-const PHASE_MS = { forward: 1300, feint: 3000, fall: 2400 };
+const PHASE_MS = { forward: 1300, feint: 4300, fall: 4400 };
 
 // BGM は1つのインスタンスを使い回す(リトライしても二重再生しない)
 const bgm = new Audio(`${import.meta.env.BASE_URL}maou_bgm_fantasy12.mp3`);
@@ -82,53 +82,6 @@ const pickQuestions = (): Question[] =>
 
 const assetUrl = (p: string) => `${import.meta.env.BASE_URL}${p.replace(/^\//, '')}`;
 
-function Trolley({ phase, paused }: { phase: Phase; paused: boolean }) {
-  const [scope, animate] = useAnimate<HTMLDivElement>();
-  const ctl = useRef<ReturnType<typeof animate> | null>(null);
-  useEffect(() => {
-    const keyframes =
-      phase === 'suspense'
-        ? { y: ['0%', '-4%', '0%', '-4%', '0%'], x: ['0%', '-3%', '3%', '-3%', '0%'], rotate: [-3, 3, -3, 3, -3], scale: 1, opacity: 1 }
-        : phase === 'fall'
-          ? { y: ['0%', '-95%', '-95%', '420%'], x: ['0%', '0%', '6%', '20%'], scale: [1, 0.62, 0.62, 0.4], rotate: [0, 0, 8, 75], opacity: [1, 1, 1, 0] }
-          : phase === 'feint'
-            ? { y: ['0%', '-95%', '-95%', '-95%', '-95%', '-95%', '0%'], scale: [1, 0.62, 0.62, 0.62, 0.62, 0.62, 1], rotate: [0, 0, 22, -6, 28, 0, 0], x: '0%', opacity: 1 }
-            : phase === 'forward'
-              ? { y: ['0%', '-4%', '0%', '-4%', '0%'], x: '0%', scale: 1, rotate: 0, opacity: 1 }
-              : { y: '0%', x: '0%', scale: 1, rotate: 0, opacity: 1 };
-    const duration = phase === 'suspense' ? 0.35 : phase === 'fall' ? 2.2 : phase === 'feint' ? 2.8 : phase === 'forward' ? 0.9 : 0.3;
-    const times = phase === 'fall' ? [0, 0.35, 0.6, 1] : phase === 'feint' ? [0, 0.2, 0.35, 0.5, 0.65, 0.78, 1] : undefined;
-    ctl.current = animate(scope.current, keyframes, { duration, times, repeat: phase === 'suspense' ? Infinity : 0, ease: phase === 'fall' ? 'easeIn' : 'easeInOut' });
-    return () => ctl.current?.stop();
-  }, [phase]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    if (paused) ctl.current?.pause();
-    else ctl.current?.play();
-  }, [paused]);
-  return (
-    <div className="trolley" ref={scope}>
-      <svg viewBox="0 -14 200 144" aria-hidden>
-        <ellipse cx="100" cy="122" rx="78" ry="7" fill="rgba(0,0,0,.45)" />
-        <path d="M18 34 L182 34 L166 98 L34 98 Z" fill="#8a5a2b" stroke="#2d1a0a" strokeWidth="5" strokeLinejoin="round" />
-        <path d="M24 52 L176 52 L172 66 L28 66 Z" fill="#6d4420" />
-        <rect x="14" y="26" width="172" height="14" rx="5" fill="#b8b8c0" stroke="#2d1a0a" strokeWidth="4" />
-        <circle cx="58" cy="108" r="14" fill="#444" stroke="#111" strokeWidth="4" />
-        <circle cx="142" cy="108" r="14" fill="#444" stroke="#111" strokeWidth="4" />
-        <circle cx="58" cy="108" r="4" fill="#ccc" />
-        <circle cx="142" cy="108" r="4" fill="#ccc" />
-        <g>
-          <circle cx="100" cy="18" r="24" fill="#f6c28b" stroke="#2d1a0a" strokeWidth="4" />
-          <path d="M74 14 Q100 -14 126 14 Z" fill="#f5c400" stroke="#2d1a0a" strokeWidth="4" strokeLinejoin="round" />
-          <circle cx="91" cy="22" r="3.5" fill="#222" />
-          <circle cx="109" cy="22" r="3.5" fill="#222" />
-          <path d="M92 31 Q100 37 108 31" stroke="#222" strokeWidth="3" fill="none" strokeLinecap="round" />
-        </g>
-        <path d="M18 34 L182 34 L170 80 L30 80 Z" fill="none" />
-      </svg>
-    </div>
-  );
-}
-
 function Card({ choice, side, state, disabled, onPick }: { choice: Choice; side: 'left' | 'right'; state: 'idle' | 'picked' | 'correct' | 'wrong' | 'dim'; disabled: boolean; onPick: () => void }) {
   return (
     <motion.button
@@ -161,7 +114,7 @@ function App() {
 
   const [use3d, setUse3d] = useState(hasWebGL);
   const fail3d = useCallback(() => setUse3d(false), []);
-  const caveControl = useRef<CaveControl>({ mode: 'stop', suspense: false, paused: false });
+  const caveControl = useRef<CaveControl>({ mode: 'stop', suspense: false, paused: false, event: 'none' });
   const [muted, setMuted] = useState(false);
   const [paused, setPaused] = useState(false);
   const [run, setRun] = useState(0); // リトライ/タイトル復帰ごとに増やすタイマー識別子
@@ -297,9 +250,10 @@ function App() {
     mode: phase === 'forward' ? 'fast' : phase === 'question' || phase === 'suspense' ? 'run' : 'stop',
     suspense: phase === 'suspense',
     paused,
+    event: phase === 'fall' || phase === 'gameover' ? 'fall' : phase === 'feint' ? 'feint' : 'none',
   };
   const urgent = remaining < 3000;
-  const abyss = phase === 'fall' || phase === 'feint';
+  const abyss = !use3d && (phase === 'fall' || phase === 'feint');
 
   return (
     <div className={`stage ${paused ? 'paused' : ''} ${phase === 'forward' ? 'fast' : phase === 'question' || phase === 'suspense' ? 'run' : ''} ${phase === 'feint' || phase === 'suspense' ? 'tense' : ''} ${phase === 'fall' ? 'falling' : ''}`}>
@@ -355,7 +309,6 @@ function App() {
             ))}
           </div>
         )}
-        <Trolley phase={phase} paused={paused} />
         <AnimatePresence>
           {phase === 'suspense' && (
             <motion.div className="callout suspense" key="sus" initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}>
