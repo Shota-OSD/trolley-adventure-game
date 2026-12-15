@@ -258,6 +258,9 @@ function Card({ choice, side, state, disabled, onPick, slide }: { choice: Choice
 }
 
 function App() {
+  const previewParams = import.meta.env.DEV ? new URLSearchParams(window.location.search) : null;
+  const preview = previewParams?.get('preview') === '1';
+  const previewStage = Math.max(1, Math.min(5, Number(previewParams?.get('stage')) || 1));
   const [phase, setPhase] = useState<Phase>('title');
   const [questions, setQuestions] = useState<Question[]>([]);
   const [index, setIndex] = useState(0);
@@ -267,7 +270,7 @@ function App() {
 
   const [use3d, setUse3d] = useState(hasWebGL);
   const fail3d = useCallback(() => setUse3d(false), []);
-  const caveControl = useRef<CaveControl>({ mode: 'stop', suspense: false, paused: false, event: 'none' });
+  const caveControl = useRef<CaveControl>({ mode: 'stop', suspense: false, paused: false, event: 'none', scenery: 0 });
   const [muted, setMuted] = useState(false);
   const [impacted, setImpacted] = useState(false); // 溶岩に突入したか
   const lastRescue = useRef(false);
@@ -300,12 +303,13 @@ function App() {
     lastBeep.current = null;
     unlockSfx(); // クリック/タップ/キー操作の中で再生(自動再生制限対策)
     setQuestions(pickQuestions());
-    setIndex(0);
+    const preview = import.meta.env.DEV && run === 0 ? Number(new URLSearchParams(window.location.search).get('stage')) : 1;
+    setIndex(Number.isInteger(preview) && preview >= 1 && preview <= TOTAL ? preview - 1 : 0);
     setPicked(null);
     setTimedOut(false);
     setRemaining(TIME_LIMIT);
     setPhase('intro');
-  }, []);
+  }, [run]);
 
   const answer = useCallback(
     (choice: number | null) => {
@@ -448,7 +452,7 @@ function App() {
   // キーボード
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.repeat) return;
+      if (preview || e.repeat) return;
       if (canPause && (e.key === 'Escape' || e.key === 'p' || e.key === 'P')) {
         if (paused) resume();
         else pause();
@@ -465,7 +469,7 @@ function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [phase, answer, start, canPause, paused, pause, resume, cleared]);
+  }, [phase, answer, start, canPause, paused, pause, resume, cleared, preview]);
 
   const playing = phase !== 'title' && !!q;
   const judged = phase === 'forward' || phase === 'feint' || phase === 'rescue' || phase === 'fall' || phase === 'gameover';
@@ -477,7 +481,8 @@ function App() {
     return picked === i ? 'wrong' : 'dim';
   };
   caveControl.current = {
-    mode: phase === 'forward' ? 'fast' : phase === 'intro' || phase === 'question' || phase === 'suspense' ? 'run' : 'stop',
+    mode: preview ? 'run' : phase === 'forward' ? 'fast' : phase === 'intro' || phase === 'question' || phase === 'suspense' ? 'run' : 'stop',
+    scenery: preview ? previewStage - 1 : index,
     suspense: phase === 'suspense',
     paused,
     omen: omenRef.current,
@@ -510,6 +515,8 @@ function App() {
   const secLabel = running ? Math.ceil(remaining / 1000) : phase === 'intro' ? TIME_LIMIT_SEC : '-';
   const urgent = running && Math.ceil(remaining / 1000) <= 5; // 残り5秒以下で赤+脈動
   const abyss = !use3d && (phase === 'fall' || phase === 'feint');
+
+  if (preview) return <div className="stage">{use3d && <Cave3D control={caveControl} onFail={fail3d} onCue={onCue} />}</div>;
 
   return (
     <div className={`stage ${paused ? 'paused' : ''} ${phase === 'forward' ? 'fast' : phase === 'intro' || phase === 'question' || phase === 'suspense' ? 'run' : ''} ${phase === 'feint' || phase === 'rescue' || phase === 'fall' || phase === 'suspense' ? 'tense' : ''}`}>
