@@ -2,15 +2,15 @@ import { StrictMode, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { motion, AnimatePresence } from 'motion/react';
 import allQuestions from './data/questions.json';
+import questionSets from './data/question-sets.json';
 import { Cave3D, hasWebGL, type CaveControl } from './Cave3D';
 import './style.css';
 
-type Choice = { label: string; emoji?: string; image?: string };
+type Choice = { label: string; emoji?: string; image?: string; big?: string };
 type RawQuestion = { id: number; genre: string; question: string; choices: Choice[]; answer: number };
 type Question = { id: number; question: string; choices: Choice[]; answer: number };
 type Phase = 'title' | 'intro' | 'question' | 'suspense' | 'forward' | 'feint' | 'rescue' | 'fall' | 'gameover' | 'clear';
 
-const TOTAL = 5;
 // 正解時に「一度落ちて助かる」演出が出る確率(直前の問題で出ていたら下げる)。?rescue=1 で必ず発動、?rescue=0 で無効
 const RESCUE_P = 0.25;
 const RESCUE_P_AFTER = 0.08;
@@ -232,10 +232,10 @@ const shuffle = <T,>(arr: T[]): T[] => {
   return a;
 };
 
-// ランダムに5問選び、左右の並びもシャッフルする
-const pickQuestions = (): Question[] =>
-  shuffle(allQuestions as RawQuestion[])
-    .slice(0, TOTAL)
+// 選んだセットの固定の問題を順番どおりに出し、左右の並びだけシャッフルする
+const pickQuestions = (set: number): Question[] =>
+  questionSets[set].questionIds
+    .map((id) => (allQuestions as RawQuestion[]).find((q) => q.id === id)!)
     .map((q) => {
       const order = shuffle([0, 1]);
       return { id: q.id, question: q.question, choices: order.map((i) => q.choices[i]), answer: order.indexOf(q.answer) };
@@ -248,7 +248,7 @@ function Card({ choice, side, state, disabled, onPick, slide }: { choice: Choice
     <div className="card-slot" style={{ transform: `translateX(${slide.x}vw)`, opacity: slide.o }}>
       <button type="button" className={`card card-${side} ${state}`} disabled={disabled} onClick={onPick} aria-label={`${side === 'left' ? '左' : '右'}：${choice.label}`}>
         <span className="card-art">
-          {choice.image ? <img src={assetUrl(choice.image)} alt="" draggable={false} /> : <span className="card-emoji">{choice.emoji ?? '❓'}</span>}
+          {choice.image ? <img src={assetUrl(choice.image)} alt="" draggable={false} /> : choice.big ? <span className="card-big">{choice.big}</span> : <span className="card-emoji">{choice.emoji ?? '❓'}</span>}
         </span>
         <span className="card-label">{choice.label}</span>
         <span className="card-key">{side === 'left' ? '←' : '→'}</span>
@@ -262,6 +262,7 @@ function App() {
   const preview = previewParams?.get('preview') === '1';
   const previewStage = Math.max(1, Math.min(5, Number(previewParams?.get('stage')) || 1));
   const [phase, setPhase] = useState<Phase>('title');
+  const [setNo, setSetNo] = useState(0); // 選択中の問題セット
   const [questions, setQuestions] = useState<Question[]>([]);
   const [index, setIndex] = useState(0);
   const [picked, setPicked] = useState<number | null>(null);
@@ -290,7 +291,8 @@ function App() {
   const q = questions[index];
   const correct = picked !== null && q && picked === q.answer;
 
-  const start = useCallback(() => {
+  const start = useCallback((set: number = setNo) => {
+    setSetNo(set);
     restartBgm();
     stopAllSfx();
     setImpacted(false);
@@ -302,14 +304,15 @@ function App() {
     initCountdownAudio(); // 開始操作内で AudioContext を作成して resume
     lastBeep.current = null;
     unlockSfx(); // クリック/タップ/キー操作の中で再生(自動再生制限対策)
-    setQuestions(pickQuestions());
+    const set5 = pickQuestions(set);
+    setQuestions(set5);
     const preview = import.meta.env.DEV && run === 0 ? Number(new URLSearchParams(window.location.search).get('stage')) : 1;
-    setIndex(Number.isInteger(preview) && preview >= 1 && preview <= TOTAL ? preview - 1 : 0);
+    setIndex(Number.isInteger(preview) && preview >= 1 && preview <= set5.length ? preview - 1 : 0);
     setPicked(null);
     setTimedOut(false);
     setRemaining(TIME_LIMIT);
     setPhase('intro');
-  }, [run]);
+  }, [run, setNo]);
 
   const answer = useCallback(
     (choice: number | null) => {
@@ -374,7 +377,7 @@ function App() {
       setPhase('forward'); // フェイント後に前進
       return;
     }
-    if (index + 1 >= TOTAL) setPhase('clear');
+    if (index + 1 >= questions.length) setPhase('clear');
     else {
       setIndex(index + 1);
       setPicked(null);
@@ -462,7 +465,7 @@ function App() {
       if (phase === 'question') {
         if (e.key === 'ArrowLeft') answer(0);
         else if (e.key === 'ArrowRight') answer(1);
-      } else if ((phase === 'title' || phase === 'gameover' || (phase === 'clear' && cleared)) && (e.key === 'Enter' || e.key === ' ')) {
+      } else if ((phase === 'gameover' || (phase === 'clear' && cleared)) && (e.key === 'Enter' || e.key === ' ')) {
         e.preventDefault();
         start();
       }
@@ -563,7 +566,7 @@ function App() {
       )}
       {playing && phase !== 'clear' && (
         <div className="hud">
-          <span className="hud-step" style={{ transform: `scale(${badge})`, opacity: Math.min(1, badge * 2) }}>第 {index + 1} 問 / 全{TOTAL}問</span>
+          <span className="hud-step" style={{ transform: `scale(${badge})`, opacity: Math.min(1, badge * 2) }}>第 {index + 1} 問 / 全{questions.length}問</span>
           {canPause && (
             <button type="button" className="pause" onClick={pause} aria-label="一時停止">⏸</button>
           )}
@@ -626,10 +629,17 @@ function App() {
         {phase === 'title' && (
           <motion.div className="overlay" key="title" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
             <div className="panel">
-              <p className="panel-lead">全{TOTAL}問・制限時間は1問{TIME_LIMIT_SEC}秒</p>
+              <p className="panel-lead">制限時間は1問{TIME_LIMIT_SEC}秒</p>
               <p>正しいと思う方を選んで、トロッコを進めよう。<br />間違えると…奈落へまっさかさま！</p>
               <p className="panel-keys">PC：← / → キーまたはクリック　スマホ：タップ</p>
-              <button className="btn" onClick={start} autoFocus>スタート</button>
+              <p className="panel-lead">問題セットを選んでスタート</p>
+              <div className="set-list">
+                {questionSets.map((set, i) => (
+                  <button key={set.id} className="btn set-btn" onClick={() => start(i)} autoFocus={i === 0}>
+                    <span aria-hidden>{set.emoji}</span> {set.title}（{set.questionIds.length}問）
+                  </button>
+                ))}
+              </div>
             </div>
           </motion.div>
         )}
@@ -647,7 +657,7 @@ function App() {
               <p>{index + 1}問目で奈落へ転落…（{index}問クリア）</p>
               {q && <p className="panel-ans">正解：{q.choices[q.answer].label}</p>}
               <div className="go-btns">
-                <button className="btn" onClick={start} autoFocus>リトライ</button>
+                <button className="btn" onClick={() => start()} autoFocus>リトライ</button>
                 <button className="btn sub" onClick={toTitle}>タイトルへ</button>
               </div>
             </motion.div>
@@ -674,9 +684,9 @@ function App() {
               <span className="cl-shine" aria-hidden>CLEARED</span>
             </motion.div>
             <motion.div className="clear-menu" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: reduceMotion ? 0 : 0.9, duration: 0.4 }}>
-              <p>全{TOTAL}問正解！ 財宝を手に入れた！</p>
+              <p>全{questions.length}問正解！ 財宝を手に入れた！</p>
               <div className="go-btns">
-                <button className="btn" onClick={start} autoFocus>もう一度あそぶ</button>
+                <button className="btn" onClick={() => start()} autoFocus>もう一度あそぶ</button>
                 <button className="btn sub" onClick={toTitle}>タイトルへ</button>
               </div>
             </motion.div>

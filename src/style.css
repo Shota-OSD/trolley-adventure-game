@@ -170,3 +170,6 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;touch-
   .timer-num{font-size:22vw;letter-spacing:-.06em}
 }
 @media (prefers-reduced-motion:reduce){.timer.urgent .timer-num{animation:none}.fast .rails::before,.run .rails::before,.fast .wall,.card.picked,.card.correct,.card.wrong,.callout.suspense,.tense .cave,.falling .cave,.torch i{animation:none}}
+.set-list{display:flex;flex-direction:column;gap:12px}
+.set-btn{margin:0;width:100%}
+.card-big{font-size:min(9vw,15vh);font-weight:900;line-height:1;margin-top:-12%;color:#fff;text-shadow:0 4px 0 rgba(0,0,0,.55),0 0 18px rgba(255,255,255,.35);white-space:nowrap}
