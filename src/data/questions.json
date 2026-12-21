@@ -102,11 +102,11 @@
     "choices": [
       {
         "label": "タリーズ",
-        "image": "images/tullys.jpg"
+        "image": "images/tullys-new.png"
       },
       {
         "label": "ジョージア",
-        "emoji": "🥫"
+        "image": "images/georgia.png"
       }
     ],
     "answer": 0
@@ -114,14 +114,14 @@
   {
     "id": 8,
     "genre": "original",
-    "question": "羽賀先生の寮のルームメイトの名前",
+    "question": "羽賀先生のルームメイトの名前",
     "choices": [
       {
-        "label": "（きむ案件）",
+        "label": "りょうこちゃん",
         "emoji": "🛏️"
       },
       {
-        "label": "としこちゃん",
+        "label": "くみちゃん",
         "emoji": "👩‍🎓"
       }
     ],
@@ -133,8 +133,8 @@
     "question": "羽賀先生の持ち歩いている調味料は",
     "choices": [
       {
-        "label": "（澤村案件）",
-        "emoji": "🧂"
+        "label": "ライムソルト",
+        "image": "images/lime-salt.png"
       },
       {
         "label": "五香粉（ウーシャンフェン）",
@@ -165,13 +165,11 @@
     "question": "あらたのCDS前の心拍数は",
     "choices": [
       {
-        "label": "180~200",
-        "big": "180~200",
+        "label": "高い",
         "emoji": "💓"
       },
       {
-        "label": "160~180",
-        "big": "160~180",
+        "label": "低い",
         "emoji": "💓"
       }
     ],
@@ -208,5 +206,33 @@
       }
     ],
     "answer": 0
+  },
+  {
+    "id": 14,
+    "genre": "original",
+    "question": "CSS23期の人数は？",
+    "choices": [
+      {
+        "label": "37人"
+      },
+      {
+        "label": "36人"
+      }
+    ],
+    "answer": 0
+  },
+  {
+    "id": 15,
+    "genre": "original",
+    "question": "DYD OPでひろみんが手に取った本は？",
+    "choices": [
+      {
+        "label": "音楽で働く"
+      },
+      {
+        "label": "スポーツで働く"
+      }
+    ],
+    "answer": 1
   }
 ]
