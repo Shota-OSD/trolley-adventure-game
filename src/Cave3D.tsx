@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import type * as THREE_NS from 'three';
 
 export type RunMode = 'stop' | 'run' | 'fast';
@@ -36,7 +36,7 @@ export const hasWebGL = () => {
 };
 
 /** 3D の洞窟トンネル。three.js は動的 import(読み込み前/失敗時は onFail で CSS 背景へ) */
-export function Cave3D({ control, onFail, onCue }: { control: React.MutableRefObject<CaveControl>; onFail: () => void; onCue: (cue: 'fall' | 'impact' | 'arrive' | 'rescued' | 'rescueEnd') => void }) {
+export const Cave3D = memo(function Cave3D({ control, onFail, onCue }: { control: React.MutableRefObject<CaveControl>; onFail: () => void; onCue: (cue: 'fall' | 'impact' | 'arrive' | 'rescued' | 'rescueEnd') => void }) {
   const cueRef = useRef(onCue);
   cueRef.current = onCue;
   const host = useRef<HTMLDivElement>(null);
@@ -1367,4 +1367,4 @@ void main(){
       <div className="lava-flash" ref={flashEl} />
     </div>
   );
-}
+});

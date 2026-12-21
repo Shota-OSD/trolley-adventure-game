@@ -358,7 +358,7 @@ function App() {
       const used = base + performance.now() - t0;
       qTimer.current.elapsed = used;
       const left = Math.max(0, TIME_LIMIT - used);
-      setRemaining(left);
+      setRemaining(Math.ceil(left / 1000) * 1000); // 表示は秒単位なので秒が変わるときだけ再描画(毎フレームの再レンダリングで3D描画が詰まるのを防ぐ)
       const sec = Math.ceil(left / 1000);
       if (sec > 0 && sec <= 10 && lastBeep.current !== sec) {
         lastBeep.current = sec;
